@@ -22,6 +22,7 @@
 #include "AkelFiles\Langs\Resources\version.h"
 #include "AkelFiles\Plugs\AkelDLL\AkelDLL.h"
 #include "AkelPad.h"
+#include "ThemeFunc.h"
 #include "Edit.h"
 
 
@@ -395,7 +396,9 @@ HANDLE CreateEditWindow(HWND hWndParent, HWND hWndEditPMDI)
     {
       if (!aecDefault.dwFlags)
       {
+        const UITHEME *lpUITheme;
         AECOLORS aec;
+        int i;
 
         //Get default colors
         aecDefault.dwFlags=AECLR_ALL;
@@ -428,6 +431,16 @@ HANDLE CreateEditWindow(HWND hWndParent, HWND hWndEditPMDI)
           aec.crAltLineBk=RGB(0xF9, 0xF9, 0xF9);
           aec.crAltLineBorder=RGB(0xEF, 0xEF, 0xEF);
           StackThemeAdd(&hThemesStack, L"Notepad++", &aec, L"", EDIT_BKIMAGEALPHA, -1);
+        }
+
+        //Built-in window themes
+        for (i=0; lpUITheme=UIThemeGetByIndex(i); ++i)
+        {
+          if (!StackThemeGetByName(&hThemesStack, lpUITheme->wpName))
+          {
+            xmemcpy(&aec, &lpUITheme->aec, sizeof(AECOLORS));
+            StackThemeAdd(&hThemesStack, lpUITheme->wpName, &aec, L"", EDIT_BKIMAGEALPHA, -1);
+          }
         }
       }
       lpOldEditProc=(WNDPROC)GetWindowLongPtrWide((HWND)hResult, GWLP_WNDPROC);
@@ -4050,6 +4063,7 @@ HANDLE ReadOptions(MAINOPTIONS *mo, FRAMEDATA *fd, int nType, HANDLE hHandle)
 
     //Colors dialog
     ReadOption(&oh, L"ColorsDialog", MOT_BINARY, &mo->rcColorsCurrentDialog, sizeof(RECT));
+    ReadOption(&oh, L"UITheme", MOT_STRING, mo->wszUITheme, sizeof(mo->wszUITheme));
 
     //Plugin dialog
     ReadOption(&oh, L"PluginsDialog", MOT_BINARY, &mo->rcPluginsCurrentDialog, sizeof(RECT));
@@ -4408,6 +4422,8 @@ BOOL SaveOptions(MAINOPTIONS *mo, FRAMEDATA *fd, int nSaveSettings, BOOL bForceW
 
   //Colors dialog
   if (!SaveOption(&oh, L"ColorsDialog", MOT_BINARY|MOT_MAINOFFSET, (void *)offsetof(MAINOPTIONS, rcColorsCurrentDialog), sizeof(RECT)))
+    goto Error;
+  if (!SaveOption(&oh, L"UITheme", MOT_STRING|MOT_MAINOFFSET, (void *)offsetof(MAINOPTIONS, wszUITheme), BytesInString(mo->wszUITheme)))
     goto Error;
 
   //Plugin dialog
@@ -13160,6 +13176,8 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
   static wchar_t wszBkImageFileDlg[MAX_PATH];
   static int nBkImageAlphaDlg;
   static BOOL bColorsChanged;
+  static const UITHEME *lpUIThemeDlg;
+  static BOOL bUIThemeChanged;
   static RESIZEDIALOG rds[]={{&hWndThemeNameLabel,    0, 0},
                              {&hWndThemeNameCombo,    RDS_SIZE|RDS_X, 0},
                              {&hWndThemeSave,         RDS_MOVE|RDS_X, 0},
@@ -13188,6 +13206,7 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
   {
     NotifyInitDialogBegin(IDT_COLORS, hDlg, lParam);
     SendMessage(hDlg, WM_SETICON, (WPARAM)ICON_BIG, (LPARAM)hMainIcon);
+    bUIThemeChanged=FALSE;
     hWndThemeNameLabel=GetDlgItem(hDlg, IDC_COLORS_THEMENAME_LABEL);
     hWndThemeNameCombo=GetDlgItem(hDlg, IDC_COLORS_THEMENAME_COMBO);
     hWndThemeSave=GetDlgItem(hDlg, IDC_COLORS_THEMESAVE);
@@ -13657,6 +13676,8 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
               SetWindowTextWide(hWndBkImageFileEdit, wszBkImageFileDlg);
               nBkImageAlphaDlg=ctElement->nBkImageAlpha;
               SetDlgItemInt(hDlg, IDC_COLORS_BKIMAGEALPHA_EDIT, nBkImageAlphaDlg, FALSE);
+              lpUIThemeDlg=UIThemeGetByName(ctElement->wszName);
+              bUIThemeChanged=TRUE;
               bColorsChanged=TRUE;
               InvalidateRect(hWndList, NULL, TRUE);
             }
@@ -13799,6 +13820,13 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
         SetBkImage(lpFrameCurrent, wszBkImageFileDlg, nBkImageAlphaDlg);
       }
 
+      //Window theme
+      if (bUIThemeChanged)
+      {
+        xstrcpynW(moCur.wszUITheme, lpUIThemeDlg?lpUIThemeDlg->wpName:L"", MAX_PATH);
+        UIThemeSet(hMainWnd, lpUIThemeDlg);
+      }
+
       SaveThemes(moCur.nSaveSettings);
       EndDialog(hDlg, 1);
       return TRUE;
@@ -13865,6 +13893,18 @@ COLORTHEME* StackThemeGetByData(STACKCOLORTHEME *hStack, AECOLORS *aec, const wc
       return ctElement;
   }
   return NULL;
+}
+
+BOOL StackThemeIsBuiltIn(COLORTHEME *ctElement)
+{
+  const UITHEME *lpUITheme;
+
+  if (lpUITheme=UIThemeGetByName(ctElement->wszName))
+  {
+    if (!xmemcmp(&ctElement->aec.crCaret, &lpUITheme->aec.crCaret, sizeof(AECOLORS) - sizeof(DWORD)) && !ctElement->wszBkImageFile[0])
+      return TRUE;
+  }
+  return FALSE;
 }
 
 void StackThemeDelete(STACKCOLORTHEME *hStack, COLORTHEME *ctElement)
@@ -13963,7 +14003,11 @@ BOOL SaveThemes(int nSaveSettings)
 
   while (ctElement)
   {
-    if (nSaveSettings == SS_REGISTRY)
+    if (StackThemeIsBuiltIn(ctElement))
+    {
+      //Don't save unchanged built-in theme
+    }
+    else if (nSaveSettings == SS_REGISTRY)
     {
       if (RegSetValueExWide(hKey, ctElement->wszName, 0, REG_BINARY, (LPBYTE)&ctElement->aec, dwSizeData) != ERROR_SUCCESS)
         break;
