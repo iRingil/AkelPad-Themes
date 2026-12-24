@@ -4,11 +4,43 @@
  *                                                               *
  *Functions:                                                     *
  * UIThemeGetByIndex, UIThemeGetByName, UIThemeGetCurrent        *
- * UIThemeGetType, UIThemeGetColor, UIThemeSet                   *
+ * UIThemeGetType, UIThemeGetColor, UIThemeSet, UIThemeApply     *
+ * UIThemeDrawMenuBitmap, UIThemeMessages                        *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
 #define _THEMEFUNC_H_
+
+//Undocumented menu bar messages (Vista+)
+#define WM_UAHDRAWMENU      0x0091 //lParam is a pointer to a UAHMENU structure.
+#define WM_UAHDRAWMENUITEM  0x0092 //lParam is a pointer to a UAHDRAWMENUITEM structure.
+
+//DwmSetWindowAttribute attributes
+#define DWMWA_DARKMODE_OLD  19 //Windows 10 before 2004.
+#define DWMWA_DARKMODE      20 //Windows 10 2004+.
+#define DWMWA_BORDERCOLOR   34 //Windows 11.
+#define DWMWA_CAPTIONCOLOR  35 //Windows 11.
+#define DWMWA_CAPTIONTEXT   36 //Windows 11.
+#define DWMWA_DEFAULTCOLOR  0xFFFFFFFF
+
+//SetPreferredAppMode modes
+#define PAM_DEFAULT         0
+#define PAM_FORCEDARK       2
+
+//Windows 10 1903, first build with SetPreferredAppMode
+#define UITHEME_MINBUILD    18362
+
+typedef struct {
+  HMENU hMenu;
+  HDC hDC;
+  DWORD dwFlags;
+} UAHMENU;
+
+typedef struct {
+  DRAWITEMSTRUCT dis;
+  UAHMENU um;
+  int nPosition;      //Item position. Other members are not used.
+} UAHDRAWMENUITEM;
 
 typedef struct {
   const wchar_t *wpName;         //Theme name.
@@ -23,6 +55,9 @@ const UITHEME* UIThemeGetCurrent();
 int UIThemeGetType();
 COLORREF UIThemeGetColor(int nColor);
 BOOL UIThemeSet(HWND hWnd, const UITHEME *lpTheme);
+void UIThemeApply(HWND hWnd);
+BOOL UIThemeDrawMenuBitmap(HDC hDC, HMENU hMenu, int nPosition, const RECT *rcItem, COLORREF crText);
+BOOL UIThemeMessages(HWND hWnd, HWND hWndMdiClient, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT *lResult);
 
 #endif //_THEMEFUNC_H_
 
@@ -150,6 +185,12 @@ static const UITHEME lpUIThemes[]={
 //Current theme, NULL if standard.
 static const UITHEME *lpUIThemeCurrent=NULL;
 
+//GetProcAddress
+static BOOL bUIThemeInit=FALSE;
+static HRESULT (WINAPI *DwmSetWindowAttributePtr)(HWND, DWORD, LPCVOID, DWORD)=NULL;
+static int (WINAPI *SetPreferredAppModePtr)(int)=NULL;
+static void (WINAPI *FlushMenuThemesPtr)(void)=NULL;
+
 /********************************************************************
  *
  *  UIThemeGetByIndex
@@ -255,8 +296,279 @@ BOOL UIThemeSet(HWND hWnd, const UITHEME *lpTheme)
     return FALSE;
   lpUIThemeCurrent=lpTheme;
 
+  UIThemeApply(hWnd);
   SendMessage(hWnd, AKDN_UITHEME, (WPARAM)UIThemeGetType(), 0);
   return TRUE;
+}
+
+/********************************************************************
+ *
+ *  UIThemeApply
+ *
+ *Apply current theme to the window caption and menus.
+ *
+ *[in] HWND hWnd  Main window handle.
+ *
+ *Note:
+ *  Do nothing on systems older than Windows 10 1903.
+ ********************************************************************/
+void UIThemeApply(HWND hWnd)
+{
+  COLORREF crCaption=DWMWA_DEFAULTCOLOR;
+  COLORREF crCaptionText=DWMWA_DEFAULTCOLOR;
+  COLORREF crBorder=DWMWA_DEFAULTCOLOR;
+  BOOL bDark=(UIThemeGetType() == UITT_DARK);
+
+  if (!bUIThemeInit)
+  {
+    void (WINAPI *RtlGetNtVersionNumbersPtr)(DWORD *, DWORD *, DWORD *);
+    HMODULE hModule;
+    DWORD dwMajor=0;
+    DWORD dwMinor=0;
+    DWORD dwBuild=0;
+
+    bUIThemeInit=TRUE;
+
+    if (hModule=GetModuleHandleA("ntdll.dll"))
+    {
+      if (RtlGetNtVersionNumbersPtr=(void (WINAPI *)(DWORD *, DWORD *, DWORD *))GetProcAddress(hModule, "RtlGetNtVersionNumbers"))
+        RtlGetNtVersionNumbersPtr(&dwMajor, &dwMinor, &dwBuild);
+    }
+    if (dwMajor >= 10 && LOWORD(dwBuild) >= UITHEME_MINBUILD)
+    {
+      if (hModule=LoadLibraryA("dwmapi.dll"))
+        DwmSetWindowAttributePtr=(HRESULT (WINAPI *)(HWND, DWORD, LPCVOID, DWORD))GetProcAddress(hModule, "DwmSetWindowAttribute");
+      if (hModule=LoadLibraryA("uxtheme.dll"))
+      {
+        SetPreferredAppModePtr=(int (WINAPI *)(int))GetProcAddress(hModule, MAKEINTRESOURCEA(135));
+        FlushMenuThemesPtr=(void (WINAPI *)(void))GetProcAddress(hModule, MAKEINTRESOURCEA(136));
+      }
+    }
+  }
+
+  //Popup menus
+  if (SetPreferredAppModePtr && FlushMenuThemesPtr)
+  {
+    SetPreferredAppModePtr(bDark?PAM_FORCEDARK:PAM_DEFAULT);
+    FlushMenuThemesPtr();
+  }
+
+  //Caption
+  if (DwmSetWindowAttributePtr)
+  {
+    if (lpUIThemeCurrent)
+    {
+      crCaption=UIThemeGetColor(UITC_CAPTION);
+      crCaptionText=UIThemeGetColor(UITC_CAPTIONTEXT);
+      crBorder=UIThemeGetColor(UITC_BORDER);
+    }
+    if (DwmSetWindowAttributePtr(hWnd, DWMWA_DARKMODE, &bDark, sizeof(BOOL)) != S_OK)
+      DwmSetWindowAttributePtr(hWnd, DWMWA_DARKMODE_OLD, &bDark, sizeof(BOOL));
+    DwmSetWindowAttributePtr(hWnd, DWMWA_CAPTIONCOLOR, &crCaption, sizeof(COLORREF));
+    DwmSetWindowAttributePtr(hWnd, DWMWA_CAPTIONTEXT, &crCaptionText, sizeof(COLORREF));
+    DwmSetWindowAttributePtr(hWnd, DWMWA_BORDERCOLOR, &crBorder, sizeof(COLORREF));
+  }
+
+  //Menu bar
+  SetWindowPos(hWnd, NULL, 0, 0, 0, 0, SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED);
+}
+
+/********************************************************************
+ *
+ *  UIThemeDrawMenuBitmap
+ *
+ *Draw icon or button of the maximized MDI window in the menu bar.
+ *
+ *[in] HDC hDC             Device context.
+ *[in] HMENU hMenu         Menu handle.
+ *[in] int nPosition       Item position.
+ *[in] const RECT *rcItem  Item rectangle.
+ *[in] COLORREF crText     Button color.
+ *
+ *Returns: TRUE   item is drawn.
+ *         FALSE  unknown item.
+ ********************************************************************/
+BOOL UIThemeDrawMenuBitmap(HDC hDC, HMENU hMenu, int nPosition, const RECT *rcItem, COLORREF crText)
+{
+  MENUITEMINFOA mii;
+  HICON hIcon;
+  HPEN hPen;
+  HPEN hPenOld;
+  HBRUSH hBrushOld;
+  int nSize;
+  int nOffset;
+  int x;
+  int y;
+
+  xmemset(&mii, 0, sizeof(MENUITEMINFOA));
+  mii.cbSize=sizeof(MENUITEMINFOA);
+  mii.fMask=MIIM_BITMAP|MIIM_DATA;
+  if (!GetMenuItemInfoA(hMenu, nPosition, TRUE, &mii))
+    return FALSE;
+
+  if (mii.hbmpItem == HBMMENU_SYSTEM)
+  {
+    //Item data is a MDI window handle
+    if (!(hIcon=(HICON)SendMessage((HWND)mii.dwItemData, WM_GETICON, ICON_SMALL, 0)))
+      hIcon=(HICON)GetClassLongPtrA((HWND)mii.dwItemData, GCLP_HICONSM);
+    if (!hIcon)
+      return FALSE;
+    x=GetSystemMetrics(SM_CXSMICON);
+    y=GetSystemMetrics(SM_CYSMICON);
+    return DrawIconEx(hDC, (rcItem->left + rcItem->right - x) / 2, (rcItem->top + rcItem->bottom - y) / 2, hIcon, x, y, 0, NULL, DI_NORMAL);
+  }
+  if (mii.hbmpItem != HBMMENU_MBAR_MINIMIZE && mii.hbmpItem != HBMMENU_MBAR_MINIMIZE_D &&
+      mii.hbmpItem != HBMMENU_MBAR_RESTORE &&
+      mii.hbmpItem != HBMMENU_MBAR_CLOSE && mii.hbmpItem != HBMMENU_MBAR_CLOSE_D)
+    return FALSE;
+
+  nSize=(rcItem->bottom - rcItem->top) / 3;
+  nOffset=nSize / 4;
+  x=(rcItem->left + rcItem->right - nSize) / 2;
+  y=(rcItem->top + rcItem->bottom - nSize) / 2;
+
+  if (hPen=CreatePen(PS_SOLID, 1, crText))
+  {
+    hPenOld=(HPEN)SelectObject(hDC, hPen);
+    hBrushOld=(HBRUSH)SelectObject(hDC, GetStockObject(NULL_BRUSH));
+
+    if (mii.hbmpItem == HBMMENU_MBAR_RESTORE)
+    {
+      Rectangle(hDC, x, y + nOffset, x + nSize - nOffset, y + nSize);
+      MoveToEx(hDC, x + nOffset, y + nOffset, NULL);
+      LineTo(hDC, x + nOffset, y);
+      LineTo(hDC, x + nSize - 1, y);
+      LineTo(hDC, x + nSize - 1, y + nSize - nOffset - 1);
+      LineTo(hDC, x + nSize - nOffset - 1, y + nSize - nOffset - 1);
+    }
+    else if (mii.hbmpItem == HBMMENU_MBAR_CLOSE || mii.hbmpItem == HBMMENU_MBAR_CLOSE_D)
+    {
+      MoveToEx(hDC, x, y, NULL);
+      LineTo(hDC, x + nSize, y + nSize);
+      MoveToEx(hDC, x + nSize - 1, y, NULL);
+      LineTo(hDC, x - 1, y + nSize);
+    }
+    else
+    {
+      MoveToEx(hDC, x, y + nSize / 2, NULL);
+      LineTo(hDC, x + nSize, y + nSize / 2);
+    }
+    SelectObject(hDC, hBrushOld);
+    SelectObject(hDC, hPenOld);
+    DeleteObject(hPen);
+  }
+  return TRUE;
+}
+
+/********************************************************************
+ *
+ *  UIThemeMessages
+ *
+ *Draw menu bar with colors of the current theme.
+ *
+ *[in] HWND hWnd           Main window handle.
+ *[in] HWND hWndMdiClient  MDI client window handle, NULL if window is not MDI.
+ *[in] UINT uMsg           Message.
+ *[in] WPARAM wParam       First message parameter.
+ *[in] LPARAM lParam       Second message parameter.
+ *[out] LRESULT *lResult   Message result.
+ *
+ *Returns: TRUE   message is processed.
+ *         FALSE  message is not processed.
+ ********************************************************************/
+BOOL UIThemeMessages(HWND hWnd, HWND hWndMdiClient, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT *lResult)
+{
+  //Without dark popup menus leave menu bar to the system
+  if (!lpUIThemeCurrent || !SetPreferredAppModePtr)
+    return FALSE;
+
+  if (uMsg == WM_UAHDRAWMENU)
+  {
+    UAHMENU *um=(UAHMENU *)lParam;
+    MENUBARINFO mbi;
+    RECT rcWindow;
+    HBRUSH hBrush;
+
+    mbi.cbSize=sizeof(MENUBARINFO);
+    if (GetMenuBarInfo(hWnd, OBJID_MENU, 0, &mbi) && GetWindowRect(hWnd, &rcWindow))
+    {
+      OffsetRect(&mbi.rcBar, -rcWindow.left, -rcWindow.top);
+      if (hBrush=CreateSolidBrush(UIThemeGetColor(UITC_MENU)))
+      {
+        FillRect(um->hDC, &mbi.rcBar, hBrush);
+        DeleteObject(hBrush);
+      }
+      *lResult=0;
+      return TRUE;
+    }
+  }
+  else if (uMsg == WM_UAHDRAWMENUITEM)
+  {
+    UAHDRAWMENUITEM *udmi=(UAHDRAWMENUITEM *)lParam;
+    wchar_t wszItem[MAX_PATH];
+    HBRUSH hBrush;
+    COLORREF crText=UIThemeGetColor(UITC_MENUTEXT);
+    COLORREF crTextOld;
+    DWORD dwFormat=DT_CENTER|DT_VCENTER|DT_SINGLELINE;
+    int nModeOld;
+
+    if (udmi->dis.itemState & (ODS_GRAYED|ODS_DISABLED|ODS_INACTIVE))
+      crText=UIThemeGetColor(UITC_GRAYTEXT);
+    if (udmi->dis.itemState & ODS_NOACCEL)
+      dwFormat|=DT_HIDEPREFIX;
+    if (hBrush=CreateSolidBrush(UIThemeGetColor((udmi->dis.itemState & (ODS_HOTLIGHT|ODS_SELECTED))?UITC_HOT:UITC_MENU)))
+    {
+      FillRect(udmi->um.hDC, &udmi->dis.rcItem, hBrush);
+      DeleteObject(hBrush);
+    }
+    *lResult=0;
+
+    //Icon and buttons of the maximized MDI window don't have text
+    if (!GetMenuStringW(udmi->um.hMenu, udmi->nPosition, wszItem, MAX_PATH, MF_BYPOSITION))
+      return UIThemeDrawMenuBitmap(udmi->um.hDC, udmi->um.hMenu, udmi->nPosition, &udmi->dis.rcItem, crText);
+
+    crTextOld=SetTextColor(udmi->um.hDC, crText);
+    nModeOld=SetBkMode(udmi->um.hDC, TRANSPARENT);
+    DrawTextW(udmi->um.hDC, wszItem, -1, &udmi->dis.rcItem, dwFormat);
+    SetBkMode(udmi->um.hDC, nModeOld);
+    SetTextColor(udmi->um.hDC, crTextOld);
+    return TRUE;
+  }
+  else if (uMsg == WM_NCPAINT || uMsg == WM_NCACTIVATE)
+  {
+    MENUBARINFO mbi;
+    RECT rcWindow;
+    RECT rcLine;
+    HBRUSH hBrush;
+    HDC hDC;
+
+    if (hWndMdiClient)
+      *lResult=DefFrameProcW(hWnd, hWndMdiClient, uMsg, wParam, lParam);
+    else
+      *lResult=DefWindowProcW(hWnd, uMsg, wParam, lParam);
+
+    //System draws light line under the menu bar
+    mbi.cbSize=sizeof(MENUBARINFO);
+    if (GetMenu(hWnd) && !IsIconic(hWnd) && GetMenuBarInfo(hWnd, OBJID_MENU, 0, &mbi) && GetWindowRect(hWnd, &rcWindow))
+    {
+      rcLine.left=mbi.rcBar.left - rcWindow.left;
+      rcLine.right=mbi.rcBar.right - rcWindow.left;
+      rcLine.top=mbi.rcBar.bottom - rcWindow.top;
+      rcLine.bottom=rcLine.top + 1;
+
+      if (hDC=GetWindowDC(hWnd))
+      {
+        if (hBrush=CreateSolidBrush(UIThemeGetColor(UITC_MENU)))
+        {
+          FillRect(hDC, &rcLine, hBrush);
+          DeleteObject(hBrush);
+        }
+        ReleaseDC(hWnd, hDC);
+      }
+    }
+    return TRUE;
+  }
+  return FALSE;
 }
 
 #endif //THEME_FUNCTIONS

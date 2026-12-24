@@ -6214,6 +6214,14 @@ LRESULT CALLBACK MainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
       return lResult;
   }
 
+  //Window theme
+  {
+    LRESULT lResult;
+
+    if (UIThemeMessages(hWnd, (nMDI == WMD_MDI)?hMdiClient:NULL, uMsg, wParam, lParam, &lResult))
+      return lResult;
+  }
+
   if (bOldWindows)
   {
     if (nMDI == WMD_MDI)
