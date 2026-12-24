@@ -20,6 +20,7 @@
 #include "AkelFiles\Langs\Resources\version.h"
 #include "AkelFiles\Plugs\AkelDLL\AkelDLL.h"
 #include "AkelPad.h"
+#include "ThemeFunc.h"
 #include "Edit.h"
 
 
@@ -121,6 +122,10 @@
   #define RE_FUNCTIONS
   #include "AkelEdit\RegExpFunc.h"
 #endif
+
+//Include theme functions
+#define THEME_FUNCTIONS
+#include "ThemeFunc.h"
 
 //Include x64 functions
 #ifndef AKELEDIT_STATICBUILD
@@ -3946,6 +3951,14 @@ LRESULT CALLBACK MainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
       {
         UpdateStatusUser(lpFrameCurrent, (DWORD)-1);
         return 0;
+      }
+      case AKD_GETUITHEME:
+      {
+        return UIThemeGetType();
+      }
+      case AKD_GETUICOLOR:
+      {
+        return UIThemeGetColor((int)wParam);
       }
 
       //Frames
