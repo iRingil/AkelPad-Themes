@@ -8099,6 +8099,7 @@ UINT_PTR CALLBACK FileDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam
     lpOldFileParentProc=(WNDPROC)GetWindowLongPtrWide(hDlgParent, GWLP_WNDPROC);
     SetWindowLongPtrWide(hDlgParent, GWLP_WNDPROC, (UINT_PTR)NewFileParentProc);
     NotifyInitDialogEnd(bSaveDlg?IDT_SAVEFILE:IDT_OPENFILE, hDlg, (LPARAM)dc);
+    UIThemeSetFileDialog(hDlgParent);
   }
   else if (uMsg == WM_SIZE)
   {
@@ -8141,7 +8142,11 @@ UINT_PTR CALLBACK FileDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam
   }
   else if (uMsg == WM_NOTIFY)
   {
-    if (((LPNMHDR)lParam)->code == CDN_FILEOK)
+    if (((LPNMHDR)lParam)->code == CDN_INITDONE || ((LPNMHDR)lParam)->code == CDN_FOLDERCHANGE)
+    {
+      UIThemeSetFileList(hDlgParent);
+    }
+    else if (((LPNMHDR)lParam)->code == CDN_FILEOK)
     {
       if (!bSaveDlg)
       {
@@ -8264,6 +8269,26 @@ LRESULT CALLBACK NewFilePreviewProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM 
     {
       PostMessage(GetParent(hWnd), WM_KEYDOWN, VK_ESCAPE, 0);
       return TRUE;
+    }
+  }
+  else if (uMsg == WM_ENABLE)
+  {
+    if (!wParam && UIThemeIsDrawn())
+    {
+      AECOLORS aec;
+      LRESULT lResult;
+
+      //Edit control uses system colors in disabled state. It restores colors itself, when enabled.
+      lResult=CallWindowProcWide(lpOldFilePreviewProc, hWnd, uMsg, wParam, lParam);
+      aec.dwFlags=AECLR_BASICTEXT|AECLR_BASICBK|AECLR_SELTEXT|AECLR_SELBK|AECLR_ACTIVELINETEXT|AECLR_ACTIVELINEBK;
+      aec.crBasicText=UIThemeGetColor(UITC_GRAYTEXT);
+      aec.crBasicBk=UIThemeGetColor(UITC_FACE);
+      aec.crSelText=aec.crBasicText;
+      aec.crSelBk=aec.crBasicBk;
+      aec.crActiveLineText=aec.crBasicText;
+      aec.crActiveLineBk=aec.crBasicBk;
+      SendMessage(hWnd, AEM_SETCOLORS, 0, (LPARAM)&aec);
+      return lResult;
     }
   }
 

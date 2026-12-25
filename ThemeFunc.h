@@ -23,7 +23,9 @@
  * UIThemeGetArrowRect, UIThemeRecolorArrow, UIThemeGetBoxRect   *
  * UIThemeRecolorBoxes, UIThemeRedrawBoxes, UIThemeColorBoxProc  *
  * UIThemeColorProc, UIThemeRecolorSpin, UIThemeSpinProc         *
- * UIThemeGripProc                                               *
+ * UIThemeGripProc, UIThemeComboExProc, UIThemeFolderComboProc   *
+ * UIThemeDrawToolbar, UIThemeFileProc, UIThemeSetFileDialog     *
+ * UIThemeSetFileList, UIThemeGetBkShare, UIThemeFileListProc    *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
@@ -71,6 +73,16 @@
 
 //Controls of the system font dialog, see dlgs.h
 #define IDC_FONT_SAMPLE_UI  0x0444 //stc5
+
+//Controls of the system file dialog, see dlgs.h
+#define IDC_FILE_FOLDER_UI  0x0471 //cmb2
+
+//Toolbar custom draw uses colors of the NMTBCUSTOMDRAW structure (Vista+)
+#define TBCDRF_USECDCOLORS_UI 0x00800000
+
+//Column of the list with other background (XP+)
+#define LVM_SETSELECTEDCOLUMN_UI (LVM_FIRST + 140)
+#define LVM_GETSELECTEDCOLUMN_UI (LVM_FIRST + 174)
 
 //Controls of the system color dialog, see colordlg.h
 #define IDC_COLOR_LUM_UI     702 //COLOR_LUMSCROLL
@@ -164,8 +176,16 @@ void UIThemeSetListChecks(HWND hWnd);
 BOOL CALLBACK UIThemeEnumControlsProc(HWND hWnd, LPARAM lParam);
 void UIThemeSetDialog(HWND hDlg);
 void UIThemeSetNextDialog(WNDPROC lpfnProc);
-void UIThemeRecolorItem(HWND hDlg, WPARAM wParam, const DRAWITEMSTRUCT *lpdis);
+int UIThemeGetBkShare(DWORD dwPixel);
+void UIThemeRecolorItem(HWND hDlg, WPARAM wParam, const DRAWITEMSTRUCT *lpdis, BOOL bIcon);
 LRESULT CALLBACK UIThemeFontProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+LRESULT CALLBACK UIThemeComboExProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+LRESULT CALLBACK UIThemeFolderComboProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+LRESULT UIThemeDrawToolbar(NMTBCUSTOMDRAW *tbcd);
+LRESULT CALLBACK UIThemeFileProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+LRESULT CALLBACK UIThemeFileListProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+void UIThemeSetFileDialog(HWND hDlg);
+void UIThemeSetFileList(HWND hDlg);
 BOOL UIThemeGetArrowRect(HWND hDlg, RECT *rc);
 BOOL UIThemeGetBoxRect(HWND hDlg, int nID, RECT *rc);
 void UIThemeRecolorRect(HWND hWnd, const RECT *rc, UITHEMEPIXELPROC lpfnProc);
@@ -328,6 +348,7 @@ static HHOOK hUIThemeHook=NULL;
 
 //Procedure for the next system dialog
 static WNDPROC lpfnUIThemeNextDialog=NULL;
+static BOOL bUIThemeListLock=FALSE;
 
 /********************************************************************
  *
@@ -2751,6 +2772,10 @@ BOOL CALLBACK UIThemeEnumControlsProc(HWND hWnd, LPARAM lParam)
     UIThemeSetScroll(hWnd);
     UIThemeSubclass(hWnd, UIThemeSpinProc);
   }
+  else if (!xstrcmpiW(wszClass, L"ComboBoxEx32"))
+  {
+    UIThemeSubclass(hWnd, UIThemeComboExProc);
+  }
   else if (!xstrcmpiW(wszClass, L"ScrollBar"))
   {
     if (GetWindowLongPtrW(hWnd, GWL_STYLE) & (SBS_SIZEBOX|SBS_SIZEGRIP))
@@ -2807,6 +2832,23 @@ void UIThemeSetNextDialog(WNDPROC lpfnProc)
 
 /********************************************************************
  *
+ *  UIThemeGetBkShare
+ *
+ *Get share of the white background in pixel of the smoothed icon edge.
+ *
+ *[in] DWORD dwPixel  Pixel of the 32-bit bitmap.
+ *
+ *Returns: from 0 (pixel of the icon) to 255 (pixel of the background).
+ ********************************************************************/
+int UIThemeGetBkShare(DWORD dwPixel)
+{
+  int nMin=min(min(GetRValue(dwPixel), GetGValue(dwPixel)), GetBValue(dwPixel));
+
+  return max(nMin - 0xC0, 0) * 0xFF / 0x3F;
+}
+
+/********************************************************************
+ *
  *  UIThemeRecolorItem
  *
  *Draw item with the old dialog procedure and replace system colors with colors of the current theme.
@@ -2814,8 +2856,10 @@ void UIThemeSetNextDialog(WNDPROC lpfnProc)
  *[in] HWND hDlg                    Dialog handle.
  *[in] WPARAM wParam                First parameter of the WM_DRAWITEM message.
  *[in] const DRAWITEMSTRUCT *lpdis  Second parameter of the WM_DRAWITEM message.
+ *[in] BOOL bIcon                   TRUE   item has small icon before the text, only background of the icon is replaced.
+ *                                  FALSE  item has only text.
  ********************************************************************/
-void UIThemeRecolorItem(HWND hDlg, WPARAM wParam, const DRAWITEMSTRUCT *lpdis)
+void UIThemeRecolorItem(HWND hDlg, WPARAM wParam, const DRAWITEMSTRUCT *lpdis, BOOL bIcon)
 {
   DRAWITEMSTRUCT dis=*lpdis;
   BITMAPINFO bmi;
@@ -2824,6 +2868,7 @@ void UIThemeRecolorItem(HWND hDlg, WPARAM wParam, const DRAWITEMSTRUCT *lpdis)
   HFONT hFontOld;
   BYTE *lpBits;
   BYTE *lpPixel;
+  DWORD *lpRow;
   COLORREF crSysBk=GetSysColor(COLOR_WINDOW);
   COLORREF crSysText=GetSysColor(COLOR_WINDOWTEXT);
   COLORREF crBk=UIThemeGetColor((lpdis->itemState & ODS_SELECTED)?UITC_SELECTION:UITC_WINDOW);
@@ -2835,6 +2880,10 @@ void UIThemeRecolorItem(HWND hDlg, WPARAM wParam, const DRAWITEMSTRUCT *lpdis)
   int nTo;
   int nDiff;
   int nColor;
+  int nText=0;
+  int nShare;
+  int x;
+  int y;
   int i;
   int c;
 
@@ -2861,8 +2910,38 @@ void UIThemeRecolorItem(HWND hDlg, WPARAM wParam, const DRAWITEMSTRUCT *lpdis)
 
     //Draw as normal item
     dis.itemState&=~(ODS_SELECTED|ODS_FOCUS);
+    dis.itemAction=ODA_DRAWENTIRE;
     UIThemeCallProc(hDlg, WM_DRAWITEM, wParam, (LPARAM)&dis);
     GdiFlush();
+
+    if (bIcon)
+    {
+      //High byte is used for share of the background
+      for (i=0; i < nWidth * nHeight; ++i)
+        ((DWORD *)lpBits)[i]&=0x00FFFFFF;
+
+      //Icon ends at the first empty column after its expected right edge
+      for (i=0, x=0; x < nWidth; ++x)
+      {
+        for (y=0; y < nHeight && UIThemeGetBkShare(((DWORD *)lpBits)[y * nWidth + x]) == 0xFF; ++y);
+        if (y < nHeight && !i)
+          i=x + GetSystemMetrics(SM_CXSMICON) * 3 / 4;
+        else if (y == nHeight && i && x >= i)
+          break;
+      }
+      nText=x;
+
+      //Replace background around the icon, but not light places inside of it
+      for (y=0; y < nHeight; ++y)
+      {
+        lpRow=(DWORD *)lpBits + y * nWidth;
+        for (i=0; i < 2; ++i)
+        {
+          for (x=i?nText - 1:0; x >= 0 && x < nText && !(lpRow[x] & 0xFF000000) && (nShare=UIThemeGetBkShare(lpRow[x])); x+=i?-1:1)
+            lpRow[x]|=(DWORD)nShare << 24;
+        }
+      }
+    }
 
     //Each channel is moved separately to keep smoothing of the font. Order of the channels is blue, green, red.
     for (c=0; c < 3; ++c)
@@ -2874,9 +2953,14 @@ void UIThemeRecolorItem(HWND hDlg, WPARAM wParam, const DRAWITEMSTRUCT *lpdis)
       if (!nDiff) nDiff=1;
       lpPixel=lpBits + c;
 
-      for (i=nWidth * nHeight; i > 0; --i)
+      for (i=0; i < nWidth * nHeight; ++i)
       {
-        nColor=nTo + ((int)((crBk >> nShift) & 0xFF) - nTo) * (*lpPixel - nFrom) / nDiff;
+        if (i % nWidth >= nText)
+          nColor=nTo + ((int)((crBk >> nShift) & 0xFF) - nTo) * (*lpPixel - nFrom) / nDiff;
+        else if (((DWORD *)lpBits)[i] >> 24)
+          nColor=*lpPixel + ((int)((crBk >> nShift) & 0xFF) - 0xFF) * (int)(((DWORD *)lpBits)[i] >> 24) / 0xFF;
+        else
+          nColor=*lpPixel;
         *lpPixel=(BYTE)max(0, min(nColor, 0xFF));
         lpPixel+=4;
       }
@@ -2919,7 +3003,7 @@ LRESULT CALLBACK UIThemeFontProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPa
     {
       if (((DRAWITEMSTRUCT *)lParam)->CtlType == ODT_COMBOBOX)
       {
-        UIThemeRecolorItem(hWnd, wParam, (DRAWITEMSTRUCT *)lParam);
+        UIThemeRecolorItem(hWnd, wParam, (DRAWITEMSTRUCT *)lParam, FALSE);
         return TRUE;
       }
     }
@@ -2964,6 +3048,228 @@ LRESULT CALLBACK UIThemeFontProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPa
     }
   }
   return UIThemeDialogProc(hWnd, uMsg, wParam, lParam);
+}
+
+/********************************************************************
+ *
+ *  UIThemeComboExProc
+ *
+ *Extended combobox procedure. List items are drawn by the control itself.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeComboExProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  if (uMsg == WM_DRAWITEM && UIThemeIsDrawn())
+  {
+    UIThemeRecolorItem(hWnd, wParam, (DRAWITEMSTRUCT *)lParam, FALSE);
+    return TRUE;
+  }
+  return UIThemeDialogProc(hWnd, uMsg, wParam, lParam);
+}
+
+/********************************************************************
+ *
+ *  UIThemeFolderComboProc
+ *
+ *Procedure of the folder combobox in the system file dialog. Dialog draws icon of the folder.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeFolderComboProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  LRESULT lResult;
+  DRAWITEMSTRUCT dis;
+  COMBOBOXINFO cbi;
+
+  lResult=UIThemeComboProc(hWnd, uMsg, wParam, lParam);
+
+  if (uMsg == WM_PAINT && UIThemeIsDrawn())
+  {
+    cbi.cbSize=sizeof(COMBOBOXINFO);
+    xmemset(&dis, 0, sizeof(DRAWITEMSTRUCT));
+    dis.itemID=(UINT)SendMessage(hWnd, CB_GETCURSEL, 0, 0);
+
+    if ((int)dis.itemID >= 0 && GetComboBoxInfo(hWnd, &cbi))
+    {
+      if (dis.hDC=GetDC(hWnd))
+      {
+        dis.CtlType=ODT_COMBOBOX;
+        dis.CtlID=(UINT)GetDlgCtrlID(hWnd);
+        dis.itemAction=ODA_DRAWENTIRE;
+        dis.itemState=ODS_COMBOBOXEDIT;
+        dis.hwndItem=hWnd;
+        dis.rcItem=cbi.rcItem;
+        dis.itemData=(ULONG_PTR)SendMessage(hWnd, CB_GETITEMDATA, dis.itemID, 0);
+        SelectObject(dis.hDC, (HFONT)SendMessage(hWnd, WM_GETFONT, 0, 0));
+        SendMessage(GetParent(hWnd), WM_DRAWITEM, dis.CtlID, (LPARAM)&dis);
+        ReleaseDC(hWnd, dis.hDC);
+      }
+    }
+  }
+  return lResult;
+}
+
+/********************************************************************
+ *
+ *  UIThemeDrawToolbar
+ *
+ *Draw toolbar of the system dialog with colors of the current theme.
+ *
+ *[in,out] NMTBCUSTOMDRAW *tbcd  Parameter of the NM_CUSTOMDRAW notification.
+ *
+ *Returns: notification result.
+ ********************************************************************/
+LRESULT UIThemeDrawToolbar(NMTBCUSTOMDRAW *tbcd)
+{
+  RECT rc=tbcd->nmcd.rc;
+
+  if (tbcd->nmcd.dwDrawStage == CDDS_PREERASE || tbcd->nmcd.dwDrawStage == CDDS_PREPAINT)
+  {
+    GetClientRect(tbcd->nmcd.hdr.hwndFrom, &rc);
+    UIThemeFillRect(tbcd->nmcd.hdc, rc.left, rc.top, rc.right, rc.bottom, UITC_FACE);
+    return (tbcd->nmcd.dwDrawStage == CDDS_PREERASE)?CDRF_SKIPDEFAULT:CDRF_NOTIFYITEMDRAW;
+  }
+  if (tbcd->nmcd.dwDrawStage == CDDS_ITEMPREPAINT)
+  {
+    if (tbcd->nmcd.uItemState & (CDIS_HOT|CDIS_SELECTED|CDIS_CHECKED))
+      UIThemeFillRect(tbcd->nmcd.hdc, rc.left, rc.top, rc.right, rc.bottom, UITC_HOT);
+    tbcd->clrText=UIThemeGetColor(UITC_FACETEXT);
+    tbcd->clrTextHighlight=tbcd->clrText;
+    return TBCDRF_NOBACKGROUND|TBCDRF_NOEDGES|TBCDRF_USECDCOLORS_UI;
+  }
+  return CDRF_DODEFAULT;
+}
+
+/********************************************************************
+ *
+ *  UIThemeFileProc
+ *
+ *Procedure of the system file dialog. Set colors of the dialog and its controls.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeFileProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  wchar_t wszClass[MAX_PATH];
+
+  if (UIThemeIsDrawn())
+  {
+    if (uMsg == WM_DRAWITEM && wParam == IDC_FILE_FOLDER_UI)
+    {
+      UIThemeRecolorItem(hWnd, wParam, (DRAWITEMSTRUCT *)lParam, TRUE);
+      return TRUE;
+    }
+    else if (uMsg == WM_NOTIFY && ((NMHDR *)lParam)->code == NM_CUSTOMDRAW)
+    {
+      GetClassNameW(((NMHDR *)lParam)->hwndFrom, wszClass, MAX_PATH);
+      if (!xstrcmpiW(wszClass, L"ToolbarWindow32"))
+        return UIThemeDrawToolbar((NMTBCUSTOMDRAW *)lParam);
+    }
+  }
+  return UIThemeDialogProc(hWnd, uMsg, wParam, lParam);
+}
+
+/********************************************************************
+ *
+ *  UIThemeFileListProc
+ *
+ *Procedure of the file list in the system file dialog.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeFileListProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  if (uMsg == WM_PAINT && UIThemeIsDrawn())
+  {
+    //Background of the sorted column can't be changed. System sets this column without messages.
+    if ((int)UIThemeCallProc(hWnd, LVM_GETSELECTEDCOLUMN_UI, 0, 0) != -1)
+      UIThemeCallProc(hWnd, LVM_SETSELECTEDCOLUMN_UI, (WPARAM)-1, 0);
+  }
+  else if (uMsg == WM_THEMECHANGED && bUIThemeListLock)
+    return 0;
+  return UIThemeEdgeProc(hWnd, uMsg, wParam, lParam);
+}
+
+/********************************************************************
+ *
+ *  UIThemeSetFileDialog
+ *
+ *Set colors of the system file dialog according to the current theme.
+ *
+ *[in] HWND hDlg  Dialog handle.
+ ********************************************************************/
+void UIThemeSetFileDialog(HWND hDlg)
+{
+  HWND hWndFolder;
+
+  if (UIThemeIsDrawn())
+  {
+    UIThemeSubclass(hDlg, UIThemeFileProc);
+    if (hWndFolder=GetDlgItem(hDlg, IDC_FILE_FOLDER_UI))
+      UIThemeSubclass(hWndFolder, UIThemeFolderComboProc);
+    UIThemeSetFileList(hDlg);
+    UIThemeSetDialog(hDlg);
+  }
+}
+
+/********************************************************************
+ *
+ *  UIThemeSetFileList
+ *
+ *Set colors of the file list in the system file dialog. System creates new list for each folder.
+ *
+ *[in] HWND hDlg  Dialog handle.
+ ********************************************************************/
+void UIThemeSetFileList(HWND hDlg)
+{
+  HWND hWndView;
+  HWND hWndList;
+
+  if (UIThemeIsDrawn())
+  {
+    if (hWndView=FindWindowExW(hDlg, NULL, L"SHELLDLL_DefView", NULL))
+    {
+      if (hWndList=FindWindowExW(hWndView, NULL, L"SysListView32", NULL))
+      {
+        UIThemeSubclass(hWndList, UIThemeFileListProc);
+      }
+      EnumChildWindows(hWndView, UIThemeEnumControlsProc, 0);
+      if (hWndList && SetPreferredAppModePtr && SetWindowThemePtr)
+      {
+        if (UIThemeGetType() == UITT_DARK)
+        {
+          //First theme has visible header of the group, but light scroll bars. Second theme has dark scroll bars, list isn't notified about it.
+          SetWindowThemePtr(hWndList, L"DarkMode_ItemsView", NULL);
+          bUIThemeListLock=TRUE;
+          UIThemeSetScroll(hWndList);
+          bUIThemeListLock=FALSE;
+        }
+        else SetWindowThemePtr(hWndList, L"Explorer", NULL);
+      }
+      RedrawWindow(hWndView, NULL, NULL, RDW_INVALIDATE|RDW_ERASE|RDW_FRAME|RDW_ALLCHILDREN);
+    }
+  }
 }
 
 /********************************************************************
