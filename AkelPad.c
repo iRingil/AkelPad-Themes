@@ -1664,7 +1664,7 @@ LRESULT CALLBACK MainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     HMENU hMenu;
 
     hMainWnd=hWnd;
-    UIThemeSet(hWnd, UIThemeGetByName(moCur.wszUITheme));
+    SetMainTheme(hWnd, moCur.wszUITheme);
     hPopupEdit=GetSubMenu(hPopupMenu, MENU_POPUP_EDIT);
     hPopupView=GetSubMenu(hPopupMenu, MENU_POPUP_VIEW);
     hPopupCodepage=GetSubMenu(hPopupMenu, MENU_POPUP_CODEPAGE);

@@ -27,7 +27,8 @@
  * UIThemeDrawToolbar, UIThemeFileProc, UIThemeSetFileDialog     *
  * UIThemeSetFileList, UIThemeGetBkShare, UIThemeFileListProc    *
  * UIThemeFileViewProc, UIThemeIsMessageBox                      *
- * UIThemeMessageBoxProc                                         *
+ * UIThemeMessageBoxProc, UIThemeMixColors, UIThemeGetBrightness *
+ * UIThemeFromColors                                             *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
@@ -139,6 +140,9 @@ typedef struct {
 const UITHEME* UIThemeGetByIndex(int nIndex);
 const UITHEME* UIThemeGetByName(const wchar_t *wpName);
 const UITHEME* UIThemeGetCurrent();
+COLORREF UIThemeMixColors(COLORREF crFrom, COLORREF crTo, int nPercent);
+int UIThemeGetBrightness(COLORREF crColor);
+BOOL UIThemeFromColors(UITHEME *lpTheme, const AECOLORS *aec);
 int UIThemeGetType();
 COLORREF UIThemeGetColor(int nColor);
 BOOL UIThemeSet(HWND hWnd, const UITHEME *lpTheme);
@@ -332,6 +336,7 @@ static const UITHEME lpUIThemes[]={
 
 //Current theme, NULL if standard.
 static const UITHEME *lpUIThemeCurrent=NULL;
+static UITHEME uiThemeCurrent;
 
 //GetProcAddress
 static BOOL bUIThemeInit=FALSE;
@@ -414,6 +419,98 @@ const UITHEME* UIThemeGetCurrent()
 
 /********************************************************************
  *
+ *  UIThemeMixColors
+ *
+ *Get color between two colors.
+ *
+ *[in] COLORREF crFrom  First color.
+ *[in] COLORREF crTo    Second color.
+ *[in] int nPercent     Part of the second color: 0 - first color, 100 - second color.
+ *
+ *Returns: mixed color.
+ ********************************************************************/
+COLORREF UIThemeMixColors(COLORREF crFrom, COLORREF crTo, int nPercent)
+{
+  int nRed=GetRValue(crFrom) + (GetRValue(crTo) - GetRValue(crFrom)) * nPercent / 100;
+  int nGreen=GetGValue(crFrom) + (GetGValue(crTo) - GetGValue(crFrom)) * nPercent / 100;
+  int nBlue=GetBValue(crFrom) + (GetBValue(crTo) - GetBValue(crFrom)) * nPercent / 100;
+
+  return RGB(nRed, nGreen, nBlue);
+}
+
+/********************************************************************
+ *
+ *  UIThemeGetBrightness
+ *
+ *Get perceived brightness of the color.
+ *
+ *[in] COLORREF crColor  Color.
+ *
+ *Returns: brightness from 0 to 255.
+ ********************************************************************/
+int UIThemeGetBrightness(COLORREF crColor)
+{
+  return (GetRValue(crColor) * 299 + GetGValue(crColor) * 587 + GetBValue(crColor) * 114) / 1000;
+}
+
+/********************************************************************
+ *
+ *  UIThemeFromColors
+ *
+ *Make window theme from the edit colors, used for themes created by user.
+ *
+ *[out] UITHEME *lpTheme    Window theme.
+ *[in] const AECOLORS *aec  Edit colors.
+ *
+ *Returns: TRUE   theme is made.
+ *         FALSE  background is almost white, standard theme should be used.
+ ********************************************************************/
+BOOL UIThemeFromColors(UITHEME *lpTheme, const AECOLORS *aec)
+{
+  COLORREF crBk=aec->crBasicBk;
+  COLORREF crText=aec->crBasicText;
+  int nBk=UIThemeGetBrightness(crBk);
+  int nText=UIThemeGetBrightness(crText);
+  BOOL bDark;
+
+  if (GetRValue(crBk) >= 0xF0 && GetGValue(crBk) >= 0xF0 && GetBValue(crBk) >= 0xF0)
+    return FALSE;
+
+  if (mod(nText - nBk) >= 80)
+  {
+    bDark=(nBk < nText);
+  }
+  else
+  {
+    //Text is hard to read, so don't use its color in windows
+    bDark=(nBk < 128);
+    crText=bDark?RGB(0xE6, 0xE6, 0xE6):RGB(0x1E, 0x1E, 0x1E);
+  }
+
+  lpTheme->wpName=NULL;
+  lpTheme->nType=bDark?UITT_DARK:UITT_LIGHT;
+  lpTheme->crColors[UITC_FACE]=UIThemeMixColors(crBk, crText, 9);
+  lpTheme->crColors[UITC_FACETEXT]=crText;
+  lpTheme->crColors[UITC_GRAYTEXT]=UIThemeMixColors(crBk, crText, 55);
+  lpTheme->crColors[UITC_BORDER]=UIThemeMixColors(crBk, crText, 32);
+  lpTheme->crColors[UITC_HOT]=UIThemeMixColors(crBk, crText, 20);
+  lpTheme->crColors[UITC_WINDOW]=crBk;
+  lpTheme->crColors[UITC_WINDOWTEXT]=crText;
+  lpTheme->crColors[UITC_SELECTION]=aec->crSelBk;
+  lpTheme->crColors[UITC_SELECTIONTEXT]=aec->crSelText;
+  lpTheme->crColors[UITC_CAPTION]=lpTheme->crColors[UITC_FACE];
+  lpTheme->crColors[UITC_CAPTIONTEXT]=crText;
+  lpTheme->crColors[UITC_MENU]=lpTheme->crColors[UITC_FACE];
+  lpTheme->crColors[UITC_MENUTEXT]=crText;
+  lpTheme->crColors[UITC_TAB]=UIThemeMixColors(crBk, crText, bDark?4:17);
+  lpTheme->crColors[UITC_TABACTIVE]=bDark?lpTheme->crColors[UITC_HOT]:crBk;
+  xmemcpy(&lpTheme->aec, aec, sizeof(AECOLORS));
+  lpTheme->aec.dwFlags=AECLR_ALL;
+  return TRUE;
+}
+
+/********************************************************************
+ *
  *  UIThemeGetType
  *
  *Get current theme type.
@@ -453,16 +550,28 @@ COLORREF UIThemeGetColor(int nColor)
  *Set current theme and notify main window procedure.
  *
  *[in] HWND hWnd               Main window handle.
- *[in] const UITHEME *lpTheme  Theme to set, NULL for standard theme.
+ *[in] const UITHEME *lpTheme  Theme to set, NULL for standard theme. Structure is copied.
  *
  *Returns: TRUE   theme is changed.
  *         FALSE  theme is already active.
  ********************************************************************/
 BOOL UIThemeSet(HWND hWnd, const UITHEME *lpTheme)
 {
-  if (lpUIThemeCurrent == lpTheme)
-    return FALSE;
-  lpUIThemeCurrent=lpTheme;
+  if (lpTheme)
+  {
+    if (lpUIThemeCurrent && lpUIThemeCurrent->nType == lpTheme->nType &&
+        !xmemcmp(lpUIThemeCurrent->crColors, lpTheme->crColors, sizeof(lpTheme->crColors)) &&
+        !xmemcmp(&lpUIThemeCurrent->aec, &lpTheme->aec, sizeof(AECOLORS)))
+      return FALSE;
+    xmemcpy(&uiThemeCurrent, lpTheme, sizeof(UITHEME));
+    lpUIThemeCurrent=&uiThemeCurrent;
+  }
+  else
+  {
+    if (!lpUIThemeCurrent)
+      return FALSE;
+    lpUIThemeCurrent=NULL;
+  }
 
   if (hUIThemeFaceBrush) DeleteObject(hUIThemeFaceBrush);
   if (hUIThemeWindowBrush) DeleteObject(hUIThemeWindowBrush);

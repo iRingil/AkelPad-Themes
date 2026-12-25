@@ -13232,7 +13232,7 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
   static wchar_t wszBkImageFileDlg[MAX_PATH];
   static int nBkImageAlphaDlg;
   static BOOL bColorsChanged;
-  static const UITHEME *lpUIThemeDlg;
+  static wchar_t wszUIThemeDlg[MAX_PATH];
   static BOOL bUIThemeChanged;
   static RESIZEDIALOG rds[]={{&hWndThemeNameLabel,    0, 0},
                              {&hWndThemeNameCombo,    RDS_SIZE|RDS_X, 0},
@@ -13348,6 +13348,8 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       xstrcpynW(wszBkImageFileDlg, lpFrameCurrent->wszBkImageFile, MAX_PATH);
       nBkImageAlphaDlg=lpFrameCurrent->nBkImageAlpha;
 
+      xstrcpynW(wszUIThemeDlg, moCur.wszUITheme, MAX_PATH);
+
       if (!aecColorsDlg.dwFlags)
       {
         aecColorsDlg.dwFlags=AECLR_DEFAULT|AECLR_ALL;
@@ -13359,7 +13361,7 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
         lpThemeColorsDlg=&fdDefault.aec;
       else
         lpThemeColorsDlg=&aecColorsDlg;
-      if (ctElement=StackThemeGetByData(&hThemesStack, lpThemeColorsDlg, wszBkImageFileDlg, nBkImageAlphaDlg))
+      if (ctElement=StackThemeGetByData(&hThemesStack, lpThemeColorsDlg, wszBkImageFileDlg, nBkImageAlphaDlg, wszUIThemeDlg))
         nSelection=ComboBox_FindStringWide(hWndThemeNameCombo, -1, ctElement->wszName);
       SendMessage(hWndThemeNameCombo, CB_SETCURSEL, (WPARAM)nSelection, 0);
 
@@ -13678,7 +13680,7 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
             COLORTHEME *ctElement;
             int nSelection=-1;
 
-            if (ctElement=StackThemeGetByData(&hThemesStack, &aecColorsDlg, wszBkImageFileDlg, nBkImageAlphaDlg))
+            if (ctElement=StackThemeGetByData(&hThemesStack, &aecColorsDlg, wszBkImageFileDlg, nBkImageAlphaDlg, wszUIThemeDlg))
               nSelection=ComboBox_FindStringWide(hWndThemeNameCombo, -1, ctElement->wszName);
             SendMessage(hWndThemeNameCombo, CB_SETCURSEL, (WPARAM)nSelection, 0);
             if (nSelection > 0)
@@ -13709,7 +13711,7 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
           {
             nSelection=ComboBox_FindStringWide(hWndThemeNameCombo, -1, ctElement->wszName);
           }
-          ctElement=StackThemeGetByData(&hThemesStack, &aecColorsDlg, wszBkImageFileDlg, nBkImageAlphaDlg);
+          ctElement=StackThemeGetByData(&hThemesStack, &aecColorsDlg, wszBkImageFileDlg, nBkImageAlphaDlg, wszUIThemeDlg);
         }
 
         if (!nSelection)
@@ -13734,13 +13736,13 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
           {
             if (ctElement=StackThemeGetByName(&hThemesStack, wbuf))
             {
+              xstrcpynW(wszUIThemeDlg, (ctElement == hThemesStack.first)?L"":ctElement->wszName, MAX_PATH);
               xmemcpy(&aecColorsDlg, &ctElement->aec, sizeof(AECOLORS));
               xstrcpynW(wszBkImageFileDlg, ctElement->wszBkImageFile, MAX_PATH);
               SetWindowTextWide(hWndBkImageFileEdit, wszBkImageFileDlg);
               nBkImageAlphaDlg=ctElement->nBkImageAlpha;
               SetDlgItemInt(hDlg, IDC_COLORS_BKIMAGEALPHA_EDIT, nBkImageAlphaDlg, FALSE);
               lpThemeColorsDlg=&aecColorsDlg;
-              lpUIThemeDlg=UIThemeGetByName(ctElement->wszName);
               bUIThemeChanged=TRUE;
               bColorsChanged=TRUE;
               InvalidateRect(hWndList, NULL, TRUE);
@@ -13789,6 +13791,10 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
         if (bProcess)
         {
+          //Saved theme becomes current
+          xstrcpynW(wszUIThemeDlg, wszThemeName, MAX_PATH);
+          bUIThemeChanged=TRUE;
+          bColorsChanged=TRUE;
           EnableWindow(hWndThemeSave, FALSE);
           EnableWindow(hWndThemeDelete, TRUE);
         }
@@ -13824,7 +13830,7 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
           int nSelection=-1;
 
           GetWindowTextWide(hWndBkImageFileEdit, wszBkImageFileDlg, MAX_PATH);
-          if (ctElement=StackThemeGetByData(&hThemesStack, lpThemeColorsDlg, wszBkImageFileDlg, nBkImageAlphaDlg))
+          if (ctElement=StackThemeGetByData(&hThemesStack, lpThemeColorsDlg, wszBkImageFileDlg, nBkImageAlphaDlg, wszUIThemeDlg))
             nSelection=ComboBox_FindStringWide(hWndThemeNameCombo, -1, ctElement->wszName);
           SendMessage(hWndThemeNameCombo, CB_SETCURSEL, (WPARAM)nSelection, 0);
           if (nSelection > 0)
@@ -13891,9 +13897,9 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
         xmemcpy(&fdDefault.aec, &aecColorsDlg, sizeof(AECOLORS));
         fdDefault.aec.dwFlags=AECLR_ALL;
 
-        xstrcpynW(moCur.wszUITheme, lpUIThemeDlg?lpUIThemeDlg->wpName:L"", MAX_PATH);
+        xstrcpynW(moCur.wszUITheme, wszUIThemeDlg, MAX_PATH);
 
-        if (UIThemeSet(hMainWnd, lpUIThemeDlg))
+        if (SetMainTheme(hMainWnd, moCur.wszUITheme))
         {
           FRAMEDATA *lpFrame;
 
@@ -13979,18 +13985,25 @@ COLORTHEME* StackThemeGetByName(STACKCOLORTHEME *hStack, const wchar_t *wpName)
   return NULL;
 }
 
-COLORTHEME* StackThemeGetByData(STACKCOLORTHEME *hStack, AECOLORS *aec, const wchar_t *wpBkImageFile, int nBkImageAlpha)
+COLORTHEME* StackThemeGetByData(STACKCOLORTHEME *hStack, AECOLORS *aec, const wchar_t *wpBkImageFile, int nBkImageAlpha, const wchar_t *wpPreferName)
 {
   COLORTHEME *ctElement;
+  COLORTHEME *ctFound=NULL;
 
+  //Several themes can have the same data
   for (ctElement=hStack->first; ctElement; ctElement=ctElement->next)
   {
     if (!xmemcmp(&ctElement->aec.crCaret, &aec->crCaret, sizeof(AECOLORS) - sizeof(DWORD)) &&
         !xstrcmpiW(ctElement->wszBkImageFile, wpBkImageFile) &&
         ctElement->nBkImageAlpha == nBkImageAlpha)
-      return ctElement;
+    {
+      if (!xstrcmpiW(ctElement->wszName, wpPreferName))
+        return ctElement;
+      if (!ctFound)
+        ctFound=ctElement;
+    }
   }
-  return NULL;
+  return ctFound;
 }
 
 void SetFrameScrollTheme(FRAMEDATA *lpFrame)
@@ -14003,6 +14016,32 @@ void SetFrameScrollTheme(FRAMEDATA *lpFrame)
     UIThemeSetScroll(lpFrame->ei.hWndClone3);
   }
   else UIThemeSetScroll(lpFrame->ei.hWndEdit);
+}
+
+BOOL SetMainTheme(HWND hWnd, const wchar_t *wpName)
+{
+  COLORTHEME *ctElement;
+  UITHEME ut;
+  const UITHEME *lpUITheme=NULL;
+
+  if (*wpName)
+  {
+    ctElement=StackThemeGetByName(&hThemesStack, wpName);
+    lpUITheme=UIThemeGetByName(wpName);
+
+    //Theme is created or changed by user, so make window colors from its colors
+    if (ctElement)
+    {
+      if (!StackThemeIsBuiltIn(ctElement))
+        lpUITheme=UIThemeFromColors(&ut, &ctElement->aec)?&ut:NULL;
+    }
+    else if (!lpUITheme && fdDefault.aec.dwFlags)
+    {
+      //Theme was deleted, but its colors are still used
+      lpUITheme=UIThemeFromColors(&ut, &fdDefault.aec)?&ut:NULL;
+    }
+  }
+  return UIThemeSet(hWnd, lpUITheme);
 }
 
 BOOL StackThemeIsBuiltIn(COLORTHEME *ctElement)
