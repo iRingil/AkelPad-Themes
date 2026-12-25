@@ -549,11 +549,6 @@ BOOL CALLBACK DockDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       SendMessage(hMainWnd, AKD_SETBUTTONDRAW, (WPARAM)hWndFilterItem, (LPARAM)&bd);
     }
 
-    if (nTreeColors == TCO_PROGRAM)
-    {
-      SetTreeColors(hWndBrowseTree, NULL);
-    }
-
     //Fill combobox
     FilterComboboxFill(hWndFilterCombo);
     EnableWindow(hWndFilterCombo, nFilterType);
@@ -577,6 +572,10 @@ BOOL CALLBACK DockDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     HIMAGELIST hImageList;
     SHFILEINFOA sfiA;
     SHFILEINFOW sfiW;
+
+    //Colors of the program aren't available before AKDN_MAIN_ONSTART_IDLE
+    if (nTreeColors == TCO_PROGRAM)
+      SetTreeColors(hWndBrowseTree, NULL);
 
     //Enable images
     if (bOldWindows)
