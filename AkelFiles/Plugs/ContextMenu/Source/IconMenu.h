@@ -103,6 +103,7 @@ typedef struct {
 
 //Internal functions prototypes
 void IconMenu_Initialize(HWND hWnd);
+void IconMenu_OpenTheme(HWND hWnd);
 void IconMenu_Uninitialize();
 HFONT IconMenu_GetMenuFont();
 ICONMENUSUBMENU* IconMenu_GetMenuByHandle(HICONMENU hIconMenu, HMENU hMenu);
@@ -187,11 +188,24 @@ void IconMenu_Initialize(HWND hWnd)
         if (!IconMenu_CloseThemeData)
           IconMenu_CloseThemeData=(CLOSETHEMEDATA)GetProcAddress(IconMenu_hUxModule, "CloseThemeData");
 
-        IconMenu_bIsThemed=IconMenu_IsAppThemed();
-        if (IconMenu_bIsThemed && !IconMenu_hUxTheme)
-          IconMenu_hUxTheme=IconMenu_OpenThemeData(hWnd, L"MENU");
+        IconMenu_OpenTheme(hWnd);
       }
     }
+  }
+}
+
+void IconMenu_OpenTheme(HWND hWnd)
+{
+  if (IconMenu_bInitialized == TRUE && IconMenu_IsAppThemed)
+  {
+    if (IconMenu_hUxTheme)
+    {
+      IconMenu_CloseThemeData(IconMenu_hUxTheme);
+      IconMenu_hUxTheme=NULL;
+    }
+    IconMenu_bIsThemed=IconMenu_IsAppThemed();
+    if (IconMenu_bIsThemed)
+      IconMenu_hUxTheme=IconMenu_OpenThemeData(hWnd, L"MENU");
   }
 }
 
@@ -1455,12 +1469,7 @@ LRESULT IconMenu_Messages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     }
     case WM_THEMECHANGED:
     {
-      if (IconMenu_hUxTheme)
-      {
-        IconMenu_CloseThemeData(IconMenu_hUxTheme);
-        IconMenu_hUxTheme=NULL;
-      }
-      IconMenu_bIsThemed=IconMenu_IsAppThemed();
+      IconMenu_OpenTheme(hWnd);
       return 0;
     }
     case WM_CONTEXTMENU:
