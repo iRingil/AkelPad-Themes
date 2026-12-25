@@ -8367,6 +8367,20 @@ LRESULT CALLBACK NewFileParentProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
   return CallWindowProcWide(lpOldFileParentProc, hWnd, uMsg, wParam, lParam);
 }
 
+void SetComboboxHeight(HWND hWndCombo, HWND hWndControl)
+{
+  RECT rcCombo;
+  RECT rcControl;
+  int nHeight;
+
+  //Height of the combobox depends on font only, so make it the same as height of the nearest control
+  GetWindowRect(hWndCombo, &rcCombo);
+  GetWindowRect(hWndControl, &rcControl);
+  nHeight=(int)SendMessage(hWndCombo, CB_GETITEMHEIGHT, (WPARAM)-1, 0);
+  nHeight+=(rcControl.bottom - rcControl.top) - (rcCombo.bottom - rcCombo.top);
+  SendMessage(hWndCombo, CB_SETITEMHEIGHT, (WPARAM)-1, nHeight);
+}
+
 void FillComboboxCodepage(HWND hWnd, int *lpList)
 {
   int i;
@@ -15645,6 +15659,9 @@ BOOL CALLBACK OptionsGeneralDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
     ComboBox_AddStringWide(hWndNewFileNewLine, STR_NEWLINE_UNIX);
     ComboBox_AddStringWide(hWndNewFileNewLine, STR_NEWLINE_MAC);
     SendMessage(hWndNewFileNewLine, CB_SETCURSEL, (WPARAM)(moCur.nNewFileNewLine - 1), 0);
+
+    SetComboboxHeight(hWndAutodetectCP, hWndAutodetectCPBuffer);
+    SetComboboxHeight(hWndDefaultCP, GetDlgItem(hDlg, IDC_OPTIONS_CODEPAGE_FILTER));
 
     FitToPropTab(hDlg);
     UIThemeSetDialog(hDlg);

@@ -879,6 +879,7 @@ void StackPageFree(STACKPRINTPAGE *hStack);
 UINT_PTR CALLBACK FileDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK NewFilePreviewProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK NewFileParentProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+void SetComboboxHeight(HWND hWndCombo, HWND hWndControl);
 void FillComboboxCodepage(HWND hWnd, int *lpList);
 void FillListBoxCodepage(HWND hWnd, int *lpList);
 void ClearCombobox(HWND hWnd);
