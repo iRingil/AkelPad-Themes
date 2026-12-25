@@ -707,6 +707,8 @@ DWORD WINAPI UIThemeSysColor(int nIndex)
       return UIThemeGetColor(UITC_SELECTION);
     if (nIndex == COLOR_HIGHLIGHTTEXT)
       return UIThemeGetColor(UITC_SELECTIONTEXT);
+    if (nIndex == COLOR_GRAYTEXT)
+      return UIThemeGetColor(UITC_GRAYTEXT);
     if (nIndex == COLOR_BTNFACE && bUIThemeListEnable)
       return UIThemeGetColor(UITC_FACE);
   }
