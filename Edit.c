@@ -13328,9 +13328,7 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     SetWindowTextWide(hWndBkImageFileEdit, wszBkImageFileDlg);
     SetDlgItemInt(hDlg, IDC_COLORS_BKIMAGEALPHA_EDIT, nBkImageAlphaDlg, FALSE);
 
-    //Colors inheriting is locked. Don't let user press OK, but allow to save as new theme.
-    if ((lpFrameCurrent->dwLockInherit & LI_COLORS) || (lpFrameCurrent->dwLockInherit & LI_BKIMAGE))
-      EnableWindow(hWndOK, FALSE);
+    //Colors inheriting is locked. Don't let user change separate colors, but allow to choose theme or to save as new theme.
     if (lpFrameCurrent->dwLockInherit & LI_BKIMAGE)
     {
       EnableWindow(hWndBkImageFileEdit, FALSE);
@@ -13364,6 +13362,9 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
         }
         else if (lplvcd->nmcd.dwDrawStage == (CDDS_SUBITEM|CDDS_ITEMPREPAINT))
         {
+          if (lplvcd->iSubItem == LVSI_COLOR_ELEMENT && (lpFrameCurrent->dwLockInherit & LI_COLORS))
+            lplvcd->clrText=UIThemeGetColor(UITC_GRAYTEXT);
+
           if (lplvcd->nmcd.dwItemSpec == LVI_COLOR_BASIC)
           {
             if (lplvcd->iSubItem == LVSI_COLOR_TEXT)
@@ -13565,7 +13566,7 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
         ScreenToClient(hWndList, &lvhti.pt);
         SendMessage(hWndList, LVM_SUBITEMHITTEST, 0, (LPARAM)&lvhti);
 
-        if (lvhti.iItem >= 0)
+        if (lvhti.iItem >= 0 && !(lpFrameCurrent->dwLockInherit & LI_COLORS))
         {
           if (lvhti.iSubItem == LVSI_COLOR_TEXT)
           {
@@ -13822,18 +13823,22 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
       if (bColorsChanged)
       {
-        //Colors
-        xmemcpy(&lpFrameCurrent->aec, &aecColorsDlg, sizeof(AECOLORS));
-        lpFrameCurrent->aec.dwFlags=AECLR_ALL;
-        SendMessage(lpFrameCurrent->ei.hWndEdit, AEM_SETCOLORS, 0, (LPARAM)&lpFrameCurrent->aec);
+        //Colors. If they are locked, then only theme can be chosen.
+        if (bUIThemeChanged || !(lpFrameCurrent->dwLockInherit & LI_COLORS))
+          SetFrameColors(lpFrameCurrent, &aecColorsDlg);
 
         //Background image
-        SetBkImage(lpFrameCurrent, wszBkImageFileDlg, nBkImageAlphaDlg);
+        if (!(lpFrameCurrent->dwLockInherit & LI_BKIMAGE))
+          SetBkImage(lpFrameCurrent, wszBkImageFileDlg, nBkImageAlphaDlg);
       }
 
       //Window theme
       if (bUIThemeChanged)
       {
+        //Colors for documents with locked colors: for unlocking and for new documents
+        xmemcpy(&fdDefault.aec, &aecColorsDlg, sizeof(AECOLORS));
+        fdDefault.aec.dwFlags=AECLR_ALL;
+
         xstrcpynW(moCur.wszUITheme, lpUIThemeDlg?lpUIThemeDlg->wpName:L"", MAX_PATH);
 
         if (UIThemeSet(hMainWnd, lpUIThemeDlg))
@@ -13845,9 +13850,9 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
           {
             if (lpFrame != lpFrameCurrent)
             {
-              xmemcpy(&lpFrame->aec, &lpFrameCurrent->aec, sizeof(AECOLORS));
-              SendToDoc(lpFrame->ei.hDocEdit, lpFrame->ei.hWndEdit, AEM_SETCOLORS, 0, (LPARAM)&lpFrame->aec);
-              SetBkImage(lpFrame, lpFrameCurrent->wszBkImageFile, lpFrameCurrent->nBkImageAlpha);
+              SetFrameColors(lpFrame, &aecColorsDlg);
+              if (!(lpFrame->dwLockInherit & LI_BKIMAGE))
+                SetBkImage(lpFrame, wszBkImageFileDlg, nBkImageAlphaDlg);
             }
           }
         }
@@ -13866,6 +13871,21 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
   ResizeDialogMessages(&rds[0], &rcColorsMinMaxDialog, &moCur.rcColorsCurrentDialog, RDM_PAINTSIZEGRIP, hDlg, uMsg, wParam, lParam);
 
   return FALSE;
+}
+
+void SetFrameColors(FRAMEDATA *lpFrame, const AECOLORS *aec)
+{
+  if (lpFrame->dwLockInherit & LI_COLORS)
+  {
+    //Colors belong to plugin. New colors will be set when plugin unlocks them.
+    lpFrame->dwLockInherit|=LI_COLORSCHANGED;
+  }
+  else
+  {
+    xmemcpy(&lpFrame->aec, aec, sizeof(AECOLORS));
+    lpFrame->aec.dwFlags=AECLR_ALL;
+    SendToDoc(lpFrame->ei.hDocEdit, lpFrame->ei.hWndEdit, AEM_SETCOLORS, 0, (LPARAM)&lpFrame->aec);
+  }
 }
 
 void FillComboboxThemes(HWND hWnd)
@@ -21822,6 +21842,13 @@ BOOL SetFrameInfo(FRAMEDATA *lpFrame, int nType, UINT_PTR dwData)
       if (lpFrame->dwLockInherit != (DWORD)dwData)
       {
         lpFrame->dwLockInherit=(DWORD)dwData;
+
+        //Plugin restored old colors, but they were changed while plugin was using its own
+        if ((lpFrame->dwLockInherit & LI_COLORSCHANGED) && !(lpFrame->dwLockInherit & LI_COLORS))
+        {
+          lpFrame->dwLockInherit&=~LI_COLORSCHANGED;
+          SetFrameColors(lpFrame, &fdDefault.aec);
+        }
         return TRUE;
       }
       break;

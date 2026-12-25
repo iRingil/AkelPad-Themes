@@ -329,6 +329,9 @@
 #define CSB_CAPSLOCK          0x080000
 #define CSB_NUMLOCK           0x100000
 
+//FRAMEDATA.dwLockInherit internal flag: colors were changed while they are locked by plugin
+#define LI_COLORSCHANGED  0x01000000
+
 //Colors list
 #define LVI_COLOR_BASIC            0
 #define LVI_COLOR_SELECTION        1
@@ -984,6 +987,7 @@ void RecodeTextW(FRAMEDATA *lpFrame, HWND hWndPreview, DWORD dwFlags, int *nCode
 BOOL CALLBACK RecodeDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
 BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
+void SetFrameColors(FRAMEDATA *lpFrame, const AECOLORS *aec);
 void FillComboboxThemes(HWND hWnd);
 COLORTHEME* StackThemeAdd(STACKCOLORTHEME *hStack, const wchar_t *wpName, AECOLORS *aec, const wchar_t *wpFile, int nBkImageAlpha, int nIndex);
 COLORTHEME* StackThemeGetByName(STACKCOLORTHEME *hStack, const wchar_t *wpName);
