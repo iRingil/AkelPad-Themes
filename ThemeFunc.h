@@ -2258,8 +2258,10 @@ LRESULT CALLBACK UIThemeButtonProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
   DWORD dwStyle=(DWORD)GetWindowLongPtrW(hWnd, GWL_STYLE);
   DWORD dwType=dwStyle & BS_TYPEMASK;
 
-  if (!UIThemeIsDrawn() || dwType >= BS_OWNERDRAW)
+  if (!UIThemeIsDrawn())
     return UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+  if (dwType >= BS_OWNERDRAW)
+    return UIThemeEdgeProc(hWnd, uMsg, wParam, lParam);
 
   if (uMsg == WM_ERASEBKGND)
     return 1;
