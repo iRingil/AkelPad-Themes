@@ -31,7 +31,7 @@
  * UIThemeFromColors, UIThemeSysColor, UIThemeSysColorBrush      *
  * UIThemeSetSysColors, UIThemeRecolorDC                         *
  * UIThemeRecolorMenuArrow, UIThemeMenuProc, UIThemeListProc     *
- * UIThemeDrawTrackbar                                           *
+ * UIThemeDrawTrackbar, UIThemeInit                              *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
@@ -150,6 +150,7 @@ const UITHEME* UIThemeGetCurrent();
 COLORREF UIThemeMixColors(COLORREF crFrom, COLORREF crTo, int nPercent);
 int UIThemeGetBrightness(COLORREF crColor);
 BOOL UIThemeFromColors(UITHEME *lpTheme, const AECOLORS *aec);
+BOOL UIThemeInit();
 int UIThemeGetType();
 COLORREF UIThemeGetColor(int nColor);
 BOOL UIThemeSet(HWND hWnd, const UITHEME *lpTheme);
@@ -530,6 +531,52 @@ BOOL UIThemeFromColors(UITHEME *lpTheme, const AECOLORS *aec)
 
 /********************************************************************
  *
+ *  UIThemeInit
+ *
+ *Get system functions that are needed to draw themes.
+ *
+ *Returns: TRUE   system can draw themes.
+ *         FALSE  system is older than Windows 10 1903.
+ ********************************************************************/
+BOOL UIThemeInit()
+{
+  if (!bUIThemeInit)
+  {
+    void (WINAPI *RtlGetNtVersionNumbersPtr)(DWORD *, DWORD *, DWORD *);
+    HMODULE hModule;
+    DWORD dwMajor=0;
+    DWORD dwMinor=0;
+    DWORD dwBuild=0;
+
+    bUIThemeInit=TRUE;
+
+    if (hModule=GetModuleHandleA("ntdll.dll"))
+    {
+      if (RtlGetNtVersionNumbersPtr=(void (WINAPI *)(DWORD *, DWORD *, DWORD *))GetProcAddress(hModule, "RtlGetNtVersionNumbers"))
+        RtlGetNtVersionNumbersPtr(&dwMajor, &dwMinor, &dwBuild);
+    }
+    if (dwMajor >= 10 && LOWORD(dwBuild) >= UITHEME_MINBUILD)
+    {
+      UIThemeSetSysColors(GetModuleHandleA("comctl32.dll"));
+      if (hModule=LoadLibraryA("dwmapi.dll"))
+        DwmSetWindowAttributePtr=(HRESULT (WINAPI *)(HWND, DWORD, LPCVOID, DWORD))GetProcAddress(hModule, "DwmSetWindowAttribute");
+      if (hModule=LoadLibraryA("uxtheme.dll"))
+      {
+        SetPreferredAppModePtr=(int (WINAPI *)(int))GetProcAddress(hModule, MAKEINTRESOURCEA(135));
+        FlushMenuThemesPtr=(void (WINAPI *)(void))GetProcAddress(hModule, MAKEINTRESOURCEA(136));
+        SetWindowThemePtr=(HRESULT (WINAPI *)(HWND, LPCWSTR, LPCWSTR))GetProcAddress(hModule, "SetWindowTheme");
+        OpenThemeDataPtr=(HTHEME_UI (WINAPI *)(HWND, LPCWSTR))GetProcAddress(hModule, "OpenThemeData");
+        CloseThemeDataPtr=(HRESULT (WINAPI *)(HTHEME_UI))GetProcAddress(hModule, "CloseThemeData");
+        DrawThemeBackgroundPtr=(HRESULT (WINAPI *)(HTHEME_UI, HDC, int, int, const RECT *, const RECT *))GetProcAddress(hModule, "DrawThemeBackground");
+        GetThemePartSizePtr=(HRESULT (WINAPI *)(HTHEME_UI, HDC, int, int, const RECT *, int, SIZE *))GetProcAddress(hModule, "GetThemePartSize");
+      }
+    }
+  }
+  return (SetPreferredAppModePtr != NULL);
+}
+
+/********************************************************************
+ *
  *  UIThemeGetType
  *
  *Get current theme type.
@@ -573,9 +620,15 @@ COLORREF UIThemeGetColor(int nColor)
  *
  *Returns: TRUE   theme is changed.
  *         FALSE  theme is already active.
+ *
+ *Note:
+ *  Standard theme is always active on systems older than Windows 10 1903.
  ********************************************************************/
 BOOL UIThemeSet(HWND hWnd, const UITHEME *lpTheme)
 {
+  if (lpTheme && !UIThemeInit())
+    lpTheme=NULL;
+
   if (lpTheme)
   {
     if (lpUIThemeCurrent && lpUIThemeCurrent->nType == lpTheme->nType &&
@@ -735,46 +788,10 @@ void UIThemeSetSysColors(HMODULE hModule)
  *Apply current theme to the window caption and menus.
  *
  *[in] HWND hWnd  Main window handle.
- *
- *Note:
- *  Do nothing on systems older than Windows 10 1903.
  ********************************************************************/
 void UIThemeApply(HWND hWnd)
 {
   BOOL bDark=(UIThemeGetType() == UITT_DARK);
-
-  if (!bUIThemeInit)
-  {
-    void (WINAPI *RtlGetNtVersionNumbersPtr)(DWORD *, DWORD *, DWORD *);
-    HMODULE hModule;
-    DWORD dwMajor=0;
-    DWORD dwMinor=0;
-    DWORD dwBuild=0;
-
-    bUIThemeInit=TRUE;
-    UIThemeSetSysColors(GetModuleHandleA("comctl32.dll"));
-
-    if (hModule=GetModuleHandleA("ntdll.dll"))
-    {
-      if (RtlGetNtVersionNumbersPtr=(void (WINAPI *)(DWORD *, DWORD *, DWORD *))GetProcAddress(hModule, "RtlGetNtVersionNumbers"))
-        RtlGetNtVersionNumbersPtr(&dwMajor, &dwMinor, &dwBuild);
-    }
-    if (dwMajor >= 10 && LOWORD(dwBuild) >= UITHEME_MINBUILD)
-    {
-      if (hModule=LoadLibraryA("dwmapi.dll"))
-        DwmSetWindowAttributePtr=(HRESULT (WINAPI *)(HWND, DWORD, LPCVOID, DWORD))GetProcAddress(hModule, "DwmSetWindowAttribute");
-      if (hModule=LoadLibraryA("uxtheme.dll"))
-      {
-        SetPreferredAppModePtr=(int (WINAPI *)(int))GetProcAddress(hModule, MAKEINTRESOURCEA(135));
-        FlushMenuThemesPtr=(void (WINAPI *)(void))GetProcAddress(hModule, MAKEINTRESOURCEA(136));
-        SetWindowThemePtr=(HRESULT (WINAPI *)(HWND, LPCWSTR, LPCWSTR))GetProcAddress(hModule, "SetWindowTheme");
-        OpenThemeDataPtr=(HTHEME_UI (WINAPI *)(HWND, LPCWSTR))GetProcAddress(hModule, "OpenThemeData");
-        CloseThemeDataPtr=(HRESULT (WINAPI *)(HTHEME_UI))GetProcAddress(hModule, "CloseThemeData");
-        DrawThemeBackgroundPtr=(HRESULT (WINAPI *)(HTHEME_UI, HDC, int, int, const RECT *, const RECT *))GetProcAddress(hModule, "DrawThemeBackground");
-        GetThemePartSizePtr=(HRESULT (WINAPI *)(HTHEME_UI, HDC, int, int, const RECT *, int, SIZE *))GetProcAddress(hModule, "GetThemePartSize");
-      }
-    }
-  }
 
   //Popup menus
   if (SetPreferredAppModePtr && FlushMenuThemesPtr)
@@ -894,8 +911,7 @@ BOOL UIThemeDrawMenuBitmap(HDC hDC, HMENU hMenu, int nPosition, const RECT *rcIt
  ********************************************************************/
 BOOL UIThemeMessages(HWND hWnd, HWND hWndMdiClient, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT *lResult)
 {
-  //Without dark popup menus leave menu bar to the system
-  if (!lpUIThemeCurrent || !SetPreferredAppModePtr)
+  if (!lpUIThemeCurrent)
     return FALSE;
 
   if (uMsg == WM_UAHDRAWMENU)
@@ -994,11 +1010,11 @@ BOOL UIThemeMessages(HWND hWnd, HWND hWndMdiClient, UINT uMsg, WPARAM wParam, LP
  *Check that controls must be drawn with colors of the current theme.
  *
  *Returns: TRUE   draw with theme colors.
- *         FALSE  standard theme is active or system is older than Windows 10 1903.
+ *         FALSE  standard theme is active.
  ********************************************************************/
 BOOL UIThemeIsDrawn()
 {
-  return (lpUIThemeCurrent && SetPreferredAppModePtr);
+  return (lpUIThemeCurrent != NULL);
 }
 
 /********************************************************************
@@ -2262,9 +2278,6 @@ BOOL CALLBACK UIThemeEnumTipsProc(HWND hWnd, LPARAM lParam)
  ********************************************************************/
 void UIThemeSetTips()
 {
-  if (!SetPreferredAppModePtr)
-    return;
-
   if (lpUIThemeCurrent)
   {
     if (!hUIThemeHook)
