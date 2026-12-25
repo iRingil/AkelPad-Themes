@@ -22,7 +22,7 @@
  * UIThemeRecolorItem, UIThemeFontProc, UIThemeRecolorRect       *
  * UIThemeGetArrowRect, UIThemeRecolorArrow, UIThemeGetBoxRect   *
  * UIThemeRecolorBoxes, UIThemeRedrawBoxes, UIThemeColorBoxProc  *
- * UIThemeColorProc                                              *
+ * UIThemeColorProc, UIThemeRecolorSpin, UIThemeSpinProc         *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
@@ -156,6 +156,8 @@ LRESULT CALLBACK UIThemeStaticProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
 LRESULT CALLBACK UIThemeHeaderProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK UIThemeTabProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK UIThemeHotkeyProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+BOOL UIThemeRecolorSpin(DWORD *lpPixels, int nWidth, int nHeight);
+LRESULT CALLBACK UIThemeSpinProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 void UIThemeSetListChecks(HWND hWnd);
 BOOL CALLBACK UIThemeEnumControlsProc(HWND hWnd, LPARAM lParam);
 void UIThemeSetDialog(HWND hDlg);
@@ -2479,6 +2481,64 @@ LRESULT CALLBACK UIThemeHotkeyProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
 
 /********************************************************************
  *
+ *  UIThemeRecolorSpin
+ *
+ *Replace background between spin buttons. System draws it with system color.
+ *
+ *[in] DWORD *lpPixels  Pixels.
+ *[in] int nWidth       Width in pixels.
+ *[in] int nHeight      Height in pixels.
+ *
+ *Returns: TRUE   pixels are changed.
+ *         FALSE  pixels aren't changed.
+ ********************************************************************/
+BOOL UIThemeRecolorSpin(DWORD *lpPixels, int nWidth, int nHeight)
+{
+  DWORD dwSystem=UITHEME_PIXEL(GetSysColor(COLOR_BTNFACE));
+  DWORD dwFace=UITHEME_PIXEL(UIThemeGetColor(UITC_FACE));
+  BOOL bChanged=FALSE;
+  int i;
+
+  for (i=0; i < nWidth * nHeight; ++i)
+  {
+    if ((lpPixels[i] & 0x00FFFFFF) == dwSystem)
+    {
+      lpPixels[i]=dwFace;
+      bChanged=TRUE;
+    }
+  }
+  return bChanged;
+}
+
+/********************************************************************
+ *
+ *  UIThemeSpinProc
+ *
+ *Spin control procedure.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeSpinProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  LRESULT lResult;
+  RECT rc;
+
+  lResult=UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+  if (uMsg == WM_PAINT && UIThemeIsDrawn())
+  {
+    GetClientRect(hWnd, &rc);
+    UIThemeRecolorRect(hWnd, &rc, UIThemeRecolorSpin);
+  }
+  return lResult;
+}
+
+/********************************************************************
+ *
  *  UIThemeSetListChecks
  *
  *Set check box images of the list according to the current theme.
@@ -2655,6 +2715,7 @@ BOOL CALLBACK UIThemeEnumControlsProc(HWND hWnd, LPARAM lParam)
   else if (!xstrcmpiW(wszClass, L"msctls_updown32"))
   {
     UIThemeSetScroll(hWnd);
+    UIThemeSubclass(hWnd, UIThemeSpinProc);
   }
   else if (!xstrcmpiW(wszClass, L"#32770"))
   {
