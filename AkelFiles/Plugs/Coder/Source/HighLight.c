@@ -571,6 +571,8 @@ BOOL CALLBACK HighLightSetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
       hFontItalic=(HFONT)CreateFontIndirectWide(&lfGui);
       SendMessage(hWndGlobalFontStyleItalic, WM_SETFONT, (WPARAM)hFontItalic, TRUE);
     }
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {

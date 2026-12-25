@@ -875,6 +875,8 @@ BOOL CALLBACK CodeFold1SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 
     SendMessage(hDlg, WM_COMMAND, IDC_CODEFOLD_SETUP_SHOWDOCK_AUTO, 0);
     SendMessage(hDlg, WM_COMMAND, IDC_CODEFOLD_SETUP_SHOWNODES_AUTO, 0);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -1106,6 +1108,8 @@ BOOL CALLBACK CodeFold2SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
     SendMessage(hMainWnd, AKD_SETHOTKEYINPUT, (WPARAM)hWndAllNextLevel, pfwAllNextLevel?dwAllNextLevel:0);
     SendMessage(hMainWnd, AKD_SETHOTKEYINPUT, (WPARAM)hWndAllPrevLevel, pfwAllPrevLevel?dwAllPrevLevel:0);
     UninitCodeFold(INIT_CODEFOLD_HOTKEYS);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {

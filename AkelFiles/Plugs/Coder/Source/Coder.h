@@ -485,6 +485,7 @@ void StackFreeVarThemes(STACKVARTHEME *hStack);
 void AddInternalVarThemes(STACKVARTHEME *hStack);
 VARTHEME* RequestVarTheme(STACKVARTHEME *hStack, const wchar_t *wpVarThemeName);
 BOOL SwitchDefaultVarTheme();
+COLORREF GetThemeColor(int nThemeColor, int nSysColor);
 void GetVarThemeGlobals(VARTHEME *lpVarTheme);
 int FillVarThemeList(HWND hWnd, VARTHEME *lpVarTheme);
 LPARAM ListViewItemParam(HWND hWnd, int nItem);

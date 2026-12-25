@@ -1092,6 +1092,7 @@ LRESULT CALLBACK CBTProc(int iCode, WPARAM wParam, LPARAM lParam)
     {
       if (UnhookWindowsHookEx(hHookOptions))
         hHookOptions=NULL;
+      SendMessage(hMainWnd, AKD_SETUIDIALOG, wParam, 0);
     }
     GetWindowRect(hMainWnd, &rcEdit);
     GetWindowRect((HWND)wParam, &rcSheet);
@@ -1260,6 +1261,8 @@ BOOL CALLBACK GeneralSetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lP
       SendMessage(hWndVarThemeName, CB_SETCURSEL, (WPARAM)nCurThemeIndex, 0);
       PostMessage(hDlg, WM_COMMAND, MAKELONG(IDC_GENERAL_VARTHEME_NAME, CBN_SELCHANGE), 0);
     }
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_CONTEXTMENU)
   {
@@ -1722,7 +1725,7 @@ BOOL CALLBACK GeneralSetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lP
                 if (lpVarInfo=StackGetVarByName(&hVarThemeGlobal.hVarStack, wszBuffer, -1))
                 {
                   if (!(lpVarInfo->dwVarFlags & VARF_LOWPRIORITY))
-                    lplvcd->clrText=GetSysColor(COLOR_GRAYTEXT);
+                    lplvcd->clrText=GetThemeColor(UITC_GRAYTEXT, COLOR_GRAYTEXT);
                 }
               }
             }
@@ -1732,7 +1735,7 @@ BOOL CALLBACK GeneralSetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lP
             if (lpVarInfo=(VARINFO *)lplvcd->nmcd.lItemlParam)
             {
               if (lpVarInfo->dwVarFlags & VARF_LOWPRIORITY)
-                lplvcd->clrText=GetSysColor(COLOR_GRAYTEXT);
+                lplvcd->clrText=GetThemeColor(UITC_GRAYTEXT, COLOR_GRAYTEXT);
             }
           }
 
@@ -2007,6 +2010,8 @@ BOOL CALLBACK GeneralVarEditDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
       SetWindowTextWide(hWndValue, vi->wpVarValue);
     }
     else SetFocus(hWndName);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -2130,6 +2135,8 @@ BOOL CALLBACK GeneralLinkDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lPa
         AppendMenuWide(hMenuList, MF_STRING, ++nLastVarThemeIndex, lpVarTheme->wszVarThemeName);
     }
     bListChanged=FALSE;
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_CONTEXTMENU)
   {
@@ -4702,6 +4709,14 @@ BOOL SwitchDefaultVarTheme()
     }
   }
   return FALSE;
+}
+
+//Get color of the window theme or system color if standard theme is active.
+COLORREF GetThemeColor(int nThemeColor, int nSysColor)
+{
+  if (SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
+    return (COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, nThemeColor, 0);
+  return GetSysColor(nSysColor);
 }
 
 void GetVarThemeGlobals(VARTHEME *lpVarTheme)
