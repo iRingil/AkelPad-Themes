@@ -327,6 +327,8 @@ BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       ListView_InsertColumnWide(hWndSoundList, LVI_LIST_LAYOUT, &lvc);
     }
     FillSoundList(hWndSoundList, &hSoundsStack);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_CONTEXTMENU)
   {
@@ -695,6 +697,8 @@ BOOL CALLBACK ItemDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     FillLayoutList(hWndLayoutList, (WORD)(siElement?siElement->wLangID:0));
     PostMessage(hDlg, WM_COMMAND, IDC_FILE_EDIT, 0);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {
