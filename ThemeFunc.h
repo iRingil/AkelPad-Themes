@@ -30,7 +30,7 @@
  * UIThemeMessageBoxProc, UIThemeMixColors, UIThemeGetBrightness *
  * UIThemeFromColors, UIThemeSysColor, UIThemeSysColorBrush      *
  * UIThemeSetSysColors, UIThemeRecolorDC                         *
- * UIThemeRecolorMenuArrow, UIThemeMenuProc                      *
+ * UIThemeRecolorMenuArrow, UIThemeMenuProc, UIThemeListProc     *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
@@ -177,6 +177,7 @@ void UIThemeDrawFrame(HDC hDC, const RECT *rc, int nColor);
 void UIThemeDrawGrip(HDC hDC, const RECT *rcClient);
 LRESULT CALLBACK UIThemeDialogProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK UIThemeEdgeProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+LRESULT CALLBACK UIThemeListProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 void UIThemeSetTip(HWND hWnd);
 LRESULT CALLBACK UIThemeTipProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 BOOL UIThemeRecolorMenuArrow(DWORD *lpPixels, int nWidth, int nHeight);
@@ -365,6 +366,9 @@ static HRESULT (WINAPI *GetThemePartSizePtr)(HTHEME_UI, HDC, int, int, const REC
 static HBRUSH hUIThemeFaceBrush=NULL;
 static HBRUSH hUIThemeWindowBrush=NULL;
 static HBRUSH hUIThemeSelectionBrush=NULL;
+
+//List control is processing WM_ENABLE
+static BOOL bUIThemeListEnable=FALSE;
 
 //Button of the MDI child window that is under cursor
 static HWND hWndUIThemeHot=NULL;
@@ -634,7 +638,7 @@ void UIThemeSetCaption(HWND hWnd)
  *
  *  UIThemeSysColor
  *
- *Get system color for the common controls. Selection has color of the current theme.
+ *Get system color for the common controls. Selection and background of the disabled list have colors of the current theme.
  *
  *[in] int nIndex  See COLOR_* defines.
  *
@@ -648,6 +652,8 @@ DWORD WINAPI UIThemeSysColor(int nIndex)
       return UIThemeGetColor(UITC_SELECTION);
     if (nIndex == COLOR_HIGHLIGHTTEXT)
       return UIThemeGetColor(UITC_SELECTIONTEXT);
+    if (nIndex == COLOR_BTNFACE && bUIThemeListEnable)
+      return UIThemeGetColor(UITC_FACE);
   }
   return GetSysColor(nIndex);
 }
@@ -656,7 +662,7 @@ DWORD WINAPI UIThemeSysColor(int nIndex)
  *
  *  UIThemeSysColorBrush
  *
- *Get system brush for the common controls. Selection has color of the current theme.
+ *Get system brush for the common controls. Selection and background of the disabled list have colors of the current theme.
  *
  *[in] int nIndex  See COLOR_* defines.
  *
@@ -664,8 +670,13 @@ DWORD WINAPI UIThemeSysColor(int nIndex)
  ********************************************************************/
 HBRUSH WINAPI UIThemeSysColorBrush(int nIndex)
 {
-  if (lpUIThemeCurrent && nIndex == COLOR_HIGHLIGHT && hUIThemeSelectionBrush)
-    return hUIThemeSelectionBrush;
+  if (lpUIThemeCurrent)
+  {
+    if (nIndex == COLOR_HIGHLIGHT && hUIThemeSelectionBrush)
+      return hUIThemeSelectionBrush;
+    if (nIndex == COLOR_BTNFACE && bUIThemeListEnable && hUIThemeFaceBrush)
+      return hUIThemeFaceBrush;
+  }
   return GetSysColorBrush(nIndex);
 }
 
@@ -1950,6 +1961,30 @@ LRESULT CALLBACK UIThemeEdgeProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPa
 
 /********************************************************************
  *
+ *  UIThemeListProc
+ *
+ *List control procedure. System sets COLOR_BTNFACE as background of the disabled list, see UIThemeSysColor.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeListProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  LRESULT lResult;
+
+  if (uMsg == WM_ENABLE)
+    bUIThemeListEnable=TRUE;
+  lResult=UIThemeEdgeProc(hWnd, uMsg, wParam, lParam);
+  bUIThemeListEnable=FALSE;
+  return lResult;
+}
+
+/********************************************************************
+ *
  *  UIThemeSetTip
  *
  *Set tooltip colors according to the current theme.
@@ -3078,7 +3113,14 @@ BOOL CALLBACK UIThemeEnumControlsProc(HWND hWnd, LPARAM lParam)
     if (UIThemeIsDrawn())
       SendMessage(hWnd, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_GRIDLINES, 0);
     UIThemeSetListChecks(hWnd);
-    UIThemeSubclass(hWnd, UIThemeEdgeProc);
+    UIThemeSubclass(hWnd, UIThemeListProc);
+
+    //Background of the disabled list is set in WM_ENABLE
+    if (!IsWindowEnabled(hWnd))
+    {
+      SendMessage(hWnd, WM_ENABLE, TRUE, 0);
+      SendMessage(hWnd, WM_ENABLE, FALSE, 0);
+    }
   }
   else if (!xstrcmpiW(wszClass, L"SysTreeView32"))
   {
