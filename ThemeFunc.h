@@ -29,7 +29,8 @@
  * UIThemeFileViewProc, UIThemeIsMessageBox                      *
  * UIThemeMessageBoxProc, UIThemeMixColors, UIThemeGetBrightness *
  * UIThemeFromColors, UIThemeSysColor, UIThemeSysColorBrush      *
- * UIThemeSetSysColors                                           *
+ * UIThemeSetSysColors, UIThemeRecolorDC                         *
+ * UIThemeRecolorMenuArrow, UIThemeMenuProc                      *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
@@ -98,6 +99,10 @@
 #define IDC_COLOR_ADD_UI     712 //COLOR_ADD
 #define IDC_COLOR_BOX_UI     720 //COLOR_BOX1
 #define IDC_COLOR_CUSTOM_UI  721 //COLOR_CUSTOM1
+
+//Messages of the popup menu window
+#define MN_FIRST_UI         0x01E0
+#define MN_LAST_UI          0x01FF
 
 //COLORREF to pixel of the 32-bit bitmap
 #define UITHEME_PIXEL(cr)   ((DWORD)((GetRValue(cr) << 16)|(GetGValue(cr) << 8)|GetBValue(cr)))
@@ -174,6 +179,8 @@ LRESULT CALLBACK UIThemeDialogProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
 LRESULT CALLBACK UIThemeEdgeProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 void UIThemeSetTip(HWND hWnd);
 LRESULT CALLBACK UIThemeTipProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+BOOL UIThemeRecolorMenuArrow(DWORD *lpPixels, int nWidth, int nHeight);
+LRESULT CALLBACK UIThemeMenuProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK UIThemeCBTProc(int iCode, WPARAM wParam, LPARAM lParam);
 BOOL CALLBACK UIThemeEnumTipsProc(HWND hWnd, LPARAM lParam);
 void UIThemeSetTips();
@@ -206,6 +213,7 @@ void UIThemeSetFileList(HWND hDlg);
 BOOL UIThemeGetArrowRect(HWND hDlg, RECT *rc);
 BOOL UIThemeGetBoxRect(HWND hDlg, int nID, RECT *rc);
 void UIThemeRecolorRect(HWND hWnd, const RECT *rc, UITHEMEPIXELPROC lpfnProc);
+void UIThemeRecolorDC(HDC hDC, const RECT *rc, UITHEMEPIXELPROC lpfnProc);
 BOOL UIThemeRecolorArrow(DWORD *lpPixels, int nWidth, int nHeight);
 BOOL UIThemeRecolorBoxes(DWORD *lpPixels, int nWidth, int nHeight);
 void UIThemeRedrawBoxes(HWND hDlg);
@@ -2012,6 +2020,92 @@ LRESULT CALLBACK UIThemeTipProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPar
 
 /********************************************************************
  *
+ *  UIThemeRecolorMenuArrow
+ *
+ *Change colors of the scroll arrow in the popup menu. See UITHEMEPIXELPROC.
+ ********************************************************************/
+BOOL UIThemeRecolorMenuArrow(DWORD *lpPixels, int nWidth, int nHeight)
+{
+  DWORD dwFace=UITHEME_PIXEL(GetSysColor(COLOR_MENU));
+  DWORD dwLight=UITHEME_PIXEL(GetSysColor(COLOR_BTNHIGHLIGHT));
+  DWORD dwShadow=UITHEME_PIXEL(GetSysColor(COLOR_BTNSHADOW));
+  DWORD dwText=UITHEME_PIXEL(GetSysColor(COLOR_MENUTEXT));
+  DWORD dwBk=lpPixels[nWidth * nHeight - 1] & 0x00FFFFFF;
+  DWORD dwPixel;
+  BOOL bDark=(UIThemeGetType() == UITT_DARK);
+  BOOL bChanged=FALSE;
+  int i;
+
+  //Right side of the row has no arrow, so it is a menu background
+  for (i=0; i < nWidth * nHeight; ++i)
+  {
+    dwPixel=lpPixels[i] & 0x00FFFFFF;
+
+    if (dwPixel == dwFace || dwPixel == dwLight)
+      dwPixel=dwBk;
+    else if (bDark && dwPixel == dwShadow)
+      dwPixel=UITHEME_PIXEL(UIThemeGetColor(UITC_GRAYTEXT));
+    else if (bDark && dwPixel == dwText)
+      dwPixel=UITHEME_PIXEL(UIThemeGetColor(UITC_MENUTEXT));
+    else
+      continue;
+
+    lpPixels[i]=dwPixel;
+    bChanged=TRUE;
+  }
+  return bChanged;
+}
+
+/********************************************************************
+ *
+ *  UIThemeMenuProc
+ *
+ *Popup menu procedure. System draws scroll arrows of the long menu with standard colors.
+ *
+ *[in] See WindowProc.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeMenuProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  LRESULT lResult;
+
+  lResult=UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+
+  if ((uMsg == WM_NCPAINT || uMsg == WM_PRINT || uMsg == WM_TIMER || (uMsg >= MN_FIRST_UI && uMsg <= MN_LAST_UI)) && UIThemeIsDrawn())
+  {
+    RECT rcWindow;
+    RECT rcClient;
+    RECT rc;
+    HDC hDC;
+
+    if (GetWindowRect(hWnd, &rcWindow) && GetClientRect(hWnd, &rcClient))
+    {
+      MapWindowPoints(hWnd, NULL, (POINT *)&rcClient, 2);
+      OffsetRect(&rcClient, -rcWindow.left, -rcWindow.top);
+      OffsetRect(&rcWindow, -rcWindow.left, -rcWindow.top);
+
+      //Arrows are outside of the client area
+      if (rcClient.top >= GetSystemMetrics(SM_CYMENUCHECK) && rcClient.right > rcClient.left)
+      {
+        if (hDC=(uMsg == WM_PRINT)?(HDC)wParam:GetWindowDC(hWnd))
+        {
+          SetRect(&rc, rcClient.left, 1, rcClient.right, rcClient.top);
+          UIThemeRecolorDC(hDC, &rc, UIThemeRecolorMenuArrow);
+          SetRect(&rc, rcClient.left, rcClient.bottom, rcClient.right, rcWindow.bottom - 1);
+          UIThemeRecolorDC(hDC, &rc, UIThemeRecolorMenuArrow);
+
+          if (uMsg != WM_PRINT)
+            ReleaseDC(hWnd, hDC);
+        }
+      }
+    }
+  }
+  return lResult;
+}
+
+/********************************************************************
+ *
  *  UIThemeCBTProc
  *
  *Hook procedure. Subclass tooltips when they are created.
@@ -2035,6 +2129,8 @@ LRESULT CALLBACK UIThemeCBTProc(int iCode, WPARAM wParam, LPARAM lParam)
     {
       if (!xstrcmpiW(wszClass, L"tooltips_class32"))
         UIThemeSubclass((HWND)wParam, UIThemeTipProc);
+      else if (!xstrcmpiW(wszClass, L"#32768"))
+        UIThemeSubclass((HWND)wParam, UIThemeMenuProc);
       else if (lpfnUIThemeNextDialog && !xstrcmpiW(wszClass, L"#32770"))
       {
         UIThemeSubclass((HWND)wParam, lpfnUIThemeNextDialog);
@@ -3707,40 +3803,56 @@ BOOL UIThemeGetBoxRect(HWND hDlg, int nID, RECT *rc)
  ********************************************************************/
 void UIThemeRecolorRect(HWND hWnd, const RECT *rc, UITHEMEPIXELPROC lpfnProc)
 {
+  HDC hDC;
+
+  if (hDC=GetDC(hWnd))
+  {
+    UIThemeRecolorDC(hDC, rc, lpfnProc);
+    ReleaseDC(hWnd, hDC);
+  }
+}
+
+/********************************************************************
+ *
+ *  UIThemeRecolorDC
+ *
+ *Change pixels of the device context.
+ *
+ *[in] HDC hDC                    Device context.
+ *[in] const RECT *rc             Rectangle.
+ *[in] UITHEMEPIXELPROC lpfnProc  Function that changes pixels.
+ ********************************************************************/
+void UIThemeRecolorDC(HDC hDC, const RECT *rc, UITHEMEPIXELPROC lpfnProc)
+{
   BITMAPINFO bmi;
   HBITMAP hBitmap;
   HBITMAP hBitmapOld;
-  HDC hDC;
   HDC hMemDC;
   DWORD *lpPixels;
   int nWidth=rc->right - rc->left;
   int nHeight=rc->bottom - rc->top;
 
-  if (hDC=GetDC(hWnd))
+  xmemset(&bmi, 0, sizeof(BITMAPINFO));
+  bmi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+  bmi.bmiHeader.biWidth=nWidth;
+  bmi.bmiHeader.biHeight=-nHeight;
+  bmi.bmiHeader.biPlanes=1;
+  bmi.bmiHeader.biBitCount=32;
+  bmi.bmiHeader.biCompression=BI_RGB;
+
+  if (hBitmap=CreateDIBSection(hDC, &bmi, DIB_RGB_COLORS, (void **)&lpPixels, NULL, 0))
   {
-    xmemset(&bmi, 0, sizeof(BITMAPINFO));
-    bmi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth=nWidth;
-    bmi.bmiHeader.biHeight=-nHeight;
-    bmi.bmiHeader.biPlanes=1;
-    bmi.bmiHeader.biBitCount=32;
-    bmi.bmiHeader.biCompression=BI_RGB;
+    hMemDC=CreateCompatibleDC(hDC);
+    hBitmapOld=(HBITMAP)SelectObject(hMemDC, hBitmap);
+    BitBlt(hMemDC, 0, 0, nWidth, nHeight, hDC, rc->left, rc->top, SRCCOPY);
+    GdiFlush();
 
-    if (hBitmap=CreateDIBSection(hDC, &bmi, DIB_RGB_COLORS, (void **)&lpPixels, NULL, 0))
-    {
-      hMemDC=CreateCompatibleDC(hDC);
-      hBitmapOld=(HBITMAP)SelectObject(hMemDC, hBitmap);
-      BitBlt(hMemDC, 0, 0, nWidth, nHeight, hDC, rc->left, rc->top, SRCCOPY);
-      GdiFlush();
+    if (lpfnProc(lpPixels, nWidth, nHeight))
+      BitBlt(hDC, rc->left, rc->top, nWidth, nHeight, hMemDC, 0, 0, SRCCOPY);
 
-      if (lpfnProc(lpPixels, nWidth, nHeight))
-        BitBlt(hDC, rc->left, rc->top, nWidth, nHeight, hMemDC, 0, 0, SRCCOPY);
-
-      SelectObject(hMemDC, hBitmapOld);
-      DeleteDC(hMemDC);
-      DeleteObject(hBitmap);
-    }
-    ReleaseDC(hWnd, hDC);
+    SelectObject(hMemDC, hBitmapOld);
+    DeleteDC(hMemDC);
+    DeleteObject(hBitmap);
   }
 }
 
