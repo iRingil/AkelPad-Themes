@@ -737,8 +737,8 @@ CodeFold_PanelNormalNodeOpenSignColor 0\r\
 CodeFold_PanelNormalNodeCloseSignColor 0\r\
 CodeFold_PanelActiveNodeOpenSignColor 0\r\
 CodeFold_PanelActiveNodeCloseSignColor 0\r\
-CodeFold_ListTextColor #E0E0E0\r\
-CodeFold_ListBkColor #2A2A2A\r\
+CodeFold_ListTextColor 0\r\
+CodeFold_ListBkColor 0\r\
 CodeFold_TagMarkFlags 0\r\
 CodeFold_TagMarkFontStyle 2\r\
 CodeFold_TagMarkTextColor 0\r\

@@ -390,6 +390,8 @@ BOOL CALLBACK CodeFoldDockDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lP
 
     lpOldFilterProc=(WNDPROC)GetWindowLongPtrWide(hWndCodeFoldFilter, GWLP_WNDPROC);
     SetWindowLongPtrWide(hWndCodeFoldFilter, GWLP_WNDPROC, (UINT_PTR)NewFilterProc);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == AKDLL_SETUP)
   {
@@ -1267,6 +1269,17 @@ BOOL CALLBACK CodeFoldParentMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM
         dwLastPostUpdateFlags|=SAE_RESETLIST;
         PostMessage(hWndCodeFoldDlg, AKDLL_UPDATE, 0, (LPARAM)lpFrame);
       }
+    }
+  }
+  else if (uMsg == AKDN_UITHEME)
+  {
+    if (hWndCodeFoldDlg)
+    {
+      SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hWndCodeFoldDlg, 0);
+
+      //Update list colors
+      if (hWndEdit=GetCurEdit())
+        lpCurrentFoldWindow=SetActiveEdit(hWndEdit, hWndCodeFoldList, 0);
     }
   }
   else if (uMsg == AKDN_DOCK_RESIZE)
@@ -4105,6 +4118,13 @@ FOLDWINDOW* SetActiveEdit(HWND hWndEdit, HWND hWndTreeView, DWORD dwFlags)
             dwText=dwFoldListTextColor;
             dwBk=dwFoldListBkColor;
           }
+        }
+        if (SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
+        {
+          if (dwText == (DWORD)-1)
+            dwText=GetThemeColor(UITC_WINDOWTEXT, COLOR_WINDOWTEXT);
+          if (dwBk == (DWORD)-1)
+            dwBk=GetThemeColor(UITC_WINDOW, COLOR_WINDOW);
         }
         if ((DWORD)SendMessage(hWndTreeView, TVM_GETTEXTCOLOR, 0, 0) != dwText)
           SendMessage(hWndTreeView, TVM_SETTEXTCOLOR, 0, (LPARAM)dwText);
