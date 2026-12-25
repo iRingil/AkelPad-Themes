@@ -14,6 +14,8 @@
  * UIThemeHeaderProc, UIThemeTabProc, UIThemeHotkeyProc          *
  * UIThemeStaticProc, UIThemeSetListChecks                       *
  * UIThemeEnumControlsProc, UIThemeSetDialog                     *
+ * UIThemeSetTip, UIThemeTipProc, UIThemeCBTProc                 *
+ * UIThemeEnumTipsProc, UIThemeSetTips                           *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
@@ -92,6 +94,11 @@ void UIThemeDrawFrame(HDC hDC, const RECT *rc, int nColor);
 void UIThemeDrawGrip(HDC hDC, const RECT *rcClient);
 LRESULT CALLBACK UIThemeDialogProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK UIThemeEdgeProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+void UIThemeSetTip(HWND hWnd);
+LRESULT CALLBACK UIThemeTipProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+LRESULT CALLBACK UIThemeCBTProc(int iCode, WPARAM wParam, LPARAM lParam);
+BOOL CALLBACK UIThemeEnumTipsProc(HWND hWnd, LPARAM lParam);
+void UIThemeSetTips();
 LRESULT CALLBACK UIThemeButtonProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK UIThemeComboProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK UIThemeStaticProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
@@ -246,6 +253,9 @@ static HRESULT (WINAPI *GetThemePartSizePtr)(HTHEME_UI, HDC, int, int, const REC
 static HBRUSH hUIThemeFaceBrush=NULL;
 static HBRUSH hUIThemeWindowBrush=NULL;
 
+//Hook for new tooltips
+static HHOOK hUIThemeHook=NULL;
+
 /********************************************************************
  *
  *  UIThemeGetByIndex
@@ -357,6 +367,7 @@ BOOL UIThemeSet(HWND hWnd, const UITHEME *lpTheme)
   hUIThemeWindowBrush=CreateSolidBrush(UIThemeGetColor(UITC_WINDOW));
 
   UIThemeApply(hWnd);
+  UIThemeSetTips();
   SendMessage(hWnd, AKDN_UITHEME, (WPARAM)UIThemeGetType(), 0);
   return TRUE;
 }
@@ -1231,6 +1242,150 @@ LRESULT CALLBACK UIThemeEdgeProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPa
   if (uMsg == WM_NCPAINT)
     UIThemeDrawEdge(hWnd);
   return lResult;
+}
+
+/********************************************************************
+ *
+ *  UIThemeSetTip
+ *
+ *Set tooltip colors according to the current theme.
+ *
+ *[in] HWND hWnd  Tooltip window handle.
+ ********************************************************************/
+void UIThemeSetTip(HWND hWnd)
+{
+  if (UIThemeIsDrawn())
+  {
+    //Tooltip with visual style ignores colors
+    if (SetWindowThemePtr) SetWindowThemePtr(hWnd, L"", L"");
+    SendMessage(hWnd, TTM_SETTIPBKCOLOR, UIThemeGetColor(UITC_FACE), 0);
+    SendMessage(hWnd, TTM_SETTIPTEXTCOLOR, UIThemeGetColor(UITC_FACETEXT), 0);
+  }
+  else
+  {
+    if (SetWindowThemePtr) SetWindowThemePtr(hWnd, NULL, NULL);
+    SendMessage(hWnd, TTM_SETTIPBKCOLOR, GetSysColor(COLOR_INFOBK), 0);
+    SendMessage(hWnd, TTM_SETTIPTEXTCOLOR, GetSysColor(COLOR_INFOTEXT), 0);
+  }
+}
+
+/********************************************************************
+ *
+ *  UIThemeTipProc
+ *
+ *Tooltip procedure.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeTipProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  LRESULT lResult;
+
+  lResult=UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+
+  if (uMsg == WM_CREATE)
+  {
+    UIThemeSetTip(hWnd);
+  }
+  else if ((uMsg == WM_PAINT || uMsg == WM_NCPAINT || uMsg == WM_PRINT) && UIThemeIsDrawn())
+  {
+    RECT rc;
+    HDC hDC;
+
+    //System draws edge with color of the text
+    if (GetWindowRect(hWnd, &rc))
+    {
+      OffsetRect(&rc, -rc.left, -rc.top);
+
+      if (uMsg == WM_PRINT)
+        UIThemeDrawFrame((HDC)wParam, &rc, UITC_BORDER);
+      else if (hDC=GetWindowDC(hWnd))
+      {
+        UIThemeDrawFrame(hDC, &rc, UITC_BORDER);
+        ReleaseDC(hWnd, hDC);
+      }
+    }
+  }
+  return lResult;
+}
+
+/********************************************************************
+ *
+ *  UIThemeCBTProc
+ *
+ *Hook procedure. Subclass tooltips when they are created.
+ *
+ *[in] int iCode      Hook code.
+ *[in] WPARAM wParam  First parameter.
+ *[in] LPARAM lParam  Second parameter.
+ *
+ *Returns: result of the next hook procedure.
+ *
+ *Note:
+ *  Tooltips are created by the system controls of the program and plugins when they are needed for the first time.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeCBTProc(int iCode, WPARAM wParam, LPARAM lParam)
+{
+  wchar_t wszClass[MAX_PATH];
+
+  if (iCode == HCBT_CREATEWND)
+  {
+    if (GetClassNameW((HWND)wParam, wszClass, MAX_PATH) && !xstrcmpiW(wszClass, L"tooltips_class32"))
+      UIThemeSubclass((HWND)wParam, UIThemeTipProc);
+  }
+  return CallNextHookEx(hUIThemeHook, iCode, wParam, lParam);
+}
+
+/********************************************************************
+ *
+ *  UIThemeEnumTipsProc
+ *
+ *Set colors of the existing tooltips.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] LPARAM lParam  Not used.
+ *
+ *Returns: TRUE  continue enumeration.
+ ********************************************************************/
+BOOL CALLBACK UIThemeEnumTipsProc(HWND hWnd, LPARAM lParam)
+{
+  wchar_t wszClass[MAX_PATH];
+
+  if (GetClassNameW(hWnd, wszClass, MAX_PATH) && !xstrcmpiW(wszClass, L"tooltips_class32"))
+  {
+    UIThemeSubclass(hWnd, UIThemeTipProc);
+    UIThemeSetTip(hWnd);
+  }
+  return TRUE;
+}
+
+/********************************************************************
+ *
+ *  UIThemeSetTips
+ *
+ *Set colors of all tooltips of the program and plugins according to the current theme.
+ ********************************************************************/
+void UIThemeSetTips()
+{
+  if (!SetPreferredAppModePtr)
+    return;
+
+  if (lpUIThemeCurrent)
+  {
+    if (!hUIThemeHook)
+      hUIThemeHook=SetWindowsHookEx(WH_CBT, UIThemeCBTProc, NULL, GetCurrentThreadId());
+  }
+  else if (hUIThemeHook)
+  {
+    UnhookWindowsHookEx(hUIThemeHook);
+    hUIThemeHook=NULL;
+  }
+  EnumThreadWindows(GetCurrentThreadId(), UIThemeEnumTipsProc, 0);
 }
 
 /********************************************************************
