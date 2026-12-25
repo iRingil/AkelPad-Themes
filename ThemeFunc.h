@@ -1404,6 +1404,12 @@ LRESULT CALLBACK UIThemeButtonProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
         if ((dwStyle & BS_VCENTER) != BS_TOP)
           rcText.top=(rcClient.bottom - nHeight) / 2;
         rcText.bottom=rcText.top + nHeight;
+        if ((dwStyle & BS_CENTER) == BS_RIGHT)
+        {
+          rcBox=rcText;
+          DrawTextW(hDC, wszText, -1, &rcBox, dwFormat|DT_CALCRECT);
+          rcText.left=max(rcText.left, rcText.right - (rcBox.right - rcBox.left));
+        }
         DrawTextW(hDC, wszText, -1, &rcText, dwFormat);
 
         if ((dwState & BST_FOCUS) && !(dwUIState & UISF_HIDEFOCUS) && wszText[0])
