@@ -28,6 +28,9 @@
 #define ICONMENU_SETMENU_INSERT    0x4
 #define ICONMENU_SETMENU_MODIFY    0x8
 
+//IconMenu_AdjustIcon brightness
+#define IMB_DARKTHEME -1  //Lighten only dark pixels, that are invisible on dark background.
+
 #ifndef SPI_GETKEYBOARDCUES
   #define SPI_GETKEYBOARDCUES 0x100A
 #endif
@@ -113,6 +116,7 @@ void IconMenu_GetSubMenuSize(ICONMENUSUBMENU *lpSubMenu);
 void IconMenu_RoundRect(HDC hDC, RECT *rcRect, COLORREF crEdge, COLORREF crBk);
 HICON IconMenu_MixIcons(HDC hDC, HICON hIconInput, HICON hIconOverlay, BOOL bWhiteInOverlayAsMaskInInput);
 HICON IconMenu_AdjustIcon(HDC hDC, HICON hIcon, BOOL bGrayscale, int nBrightnessPercent, int nContrastPercent);
+COLORREF IconMenu_Lighten(COLORREF crColor);
 COLORREF IconMenu_Grayscale(COLORREF crColor);
 COLORREF IconMenu_Brightness(COLORREF crColor, int nPercent);
 COLORREF IconMenu_Contrast(COLORREF crColor, int nPercent);
@@ -633,7 +637,10 @@ HICON IconMenu_AdjustIcon(HDC hDC, HICON hIcon, BOOL bGrayscale, int nBrightness
 
               //Change brightness and contrast of pixel
               if (bGrayscale) crColorPixel=IconMenu_Grayscale(crColorPixel);
-              crColorPixel=IconMenu_Brightness(crColorPixel, nBrightnessPercent);
+              if (nBrightnessPercent == IMB_DARKTHEME)
+                crColorPixel=IconMenu_Lighten(crColorPixel);
+              else
+                crColorPixel=IconMenu_Brightness(crColorPixel, nBrightnessPercent);
               crColorPixel=IconMenu_Contrast(crColorPixel, nContrastPercent);
 
               lpColorPixel[0]=GetBValue(crColorPixel);
@@ -666,6 +673,20 @@ HICON IconMenu_AdjustIcon(HDC hDC, HICON hIcon, BOOL bGrayscale, int nBrightness
   DeleteObject(iiInput.hbmColor);
   DeleteObject(iiInput.hbmMask);
   return hOutputIcon;
+}
+
+COLORREF IconMenu_Lighten(COLORREF crColor)
+{
+  int nGray=GetRValue(IconMenu_Grayscale(crColor));
+  int nAdd;
+
+  //Black becomes light gray, colors that are visible on dark background are not changed
+  if (nGray < 0x70)
+  {
+    nAdd=0xE0 - nGray * 2;
+    crColor=RGB(min(GetRValue(crColor) + nAdd, 255), min(GetGValue(crColor) + nAdd, 255), min(GetBValue(crColor) + nAdd, 255));
+  }
+  return crColor;
 }
 
 COLORREF IconMenu_Grayscale(COLORREF crColor)

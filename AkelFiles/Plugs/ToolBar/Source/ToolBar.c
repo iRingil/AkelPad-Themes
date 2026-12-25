@@ -854,7 +854,13 @@ LRESULT CALLBACK NewMainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
   }
   else if (uMsg == AKDN_UITHEME)
   {
+    int nOldTheme=nUITheme;
+
     SetToolbarTheme(&hStackToolbar);
+
+    //Icons are different in dark theme
+    if (hToolbar && (nOldTheme == UITT_DARK) != (nUITheme == UITT_DARK))
+      PostMessage(hToolbarBG, AKDLL_RECREATE, 0, 0);
     if (hWndMainDlg) SetDialogTheme(hWndMainDlg);
   }
   else if (uMsg == AKDN_MAIN_ONFINISH)
@@ -1333,6 +1339,7 @@ BOOL CreateToolbarWindow()
   SendMessage(hToolbar, TB_SETEXTENDEDSTYLE, 0, dwStyle|TBSTYLE_EX_DRAWDDARROWS/*|TBSTYLE_EX_DOUBLEBUFFER*/);
   SendMessage(hToolbar, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
 
+  nUITheme=(int)SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0);
   ParseRows(&hRowListStack);
   if (!CreateToolbarData(&hStackToolbar, wszToolBarText))
     bResult=FALSE;
@@ -1780,6 +1787,14 @@ BOOL CreateToolbarData(STACKTOOLBAR *hStack, const wchar_t *wpText)
                       DestroyIcon(hIcon);
                       hIcon=hAdjustIcon;
                     }
+                  }
+                }
+                if (nUITheme == UITT_DARK)
+                {
+                  if (hAdjustIcon=IconMenu_AdjustIcon(NULL, hIcon, FALSE, IMB_DARKTHEME, 0))
+                  {
+                    DestroyIcon(hIcon);
+                    hIcon=hAdjustIcon;
                   }
                 }
                 ImageList_AddIcon(hStack->hImageList, hIcon);
