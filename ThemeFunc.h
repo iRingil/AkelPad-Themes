@@ -1592,6 +1592,12 @@ LRESULT CALLBACK UIThemeStaticProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
     }
     return 0;
   }
+  else if (uMsg == WM_ENABLE && UIThemeIsDrawn())
+  {
+    //System draws text at once without WM_PAINT
+    InvalidateRect(hWnd, NULL, TRUE);
+    return 0;
+  }
   return UIThemeCallProc(hWnd, uMsg, wParam, lParam);
 }
 
