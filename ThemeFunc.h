@@ -16,8 +16,10 @@
  * UIThemeEnumControlsProc, UIThemeSetDialog                     *
  * UIThemeSetTip, UIThemeTipProc, UIThemeCBTProc                 *
  * UIThemeEnumTipsProc, UIThemeSetTips, UIThemeSetNextDialog     *
- * UIThemeRecolorItem, UIThemeFontProc, UIThemeRecolorArrow      *
- * UIThemeRedrawBoxes, UIThemeColorBoxProc, UIThemeColorProc     *
+ * UIThemeRecolorItem, UIThemeFontProc, UIThemeRecolorRect       *
+ * UIThemeGetArrowRect, UIThemeRecolorArrow, UIThemeGetBoxRect   *
+ * UIThemeRecolorBoxes, UIThemeRedrawBoxes, UIThemeColorBoxProc  *
+ * UIThemeColorProc                                              *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
@@ -65,10 +67,16 @@
 #define IDC_COLOR_BOX_UI     720 //COLOR_BOX1
 #define IDC_COLOR_CUSTOM_UI  721 //COLOR_CUSTOM1
 
+//COLORREF to pixel of the 32-bit bitmap
+#define UITHEME_PIXEL(cr)   ((DWORD)((GetRValue(cr) << 16)|(GetGValue(cr) << 8)|GetBValue(cr)))
+
 //Windows 10 1903, first build with SetPreferredAppMode
 #define UITHEME_MINBUILD    18362
 
 typedef HANDLE HTHEME_UI;
+
+//Change pixels of the window, returns TRUE if something is changed
+typedef BOOL (*UITHEMEPIXELPROC)(DWORD *lpPixels, int nWidth, int nHeight);
 
 typedef struct {
   HMENU hMenu;
@@ -139,7 +147,10 @@ void UIThemeSetNextDialog(WNDPROC lpfnProc);
 void UIThemeRecolorItem(HWND hDlg, WPARAM wParam, const DRAWITEMSTRUCT *lpdis);
 LRESULT CALLBACK UIThemeFontProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 BOOL UIThemeGetArrowRect(HWND hDlg, RECT *rc);
-void UIThemeRecolorArrow(HWND hDlg);
+BOOL UIThemeGetBoxRect(HWND hDlg, int nID, RECT *rc);
+void UIThemeRecolorRect(HWND hWnd, const RECT *rc, UITHEMEPIXELPROC lpfnProc);
+BOOL UIThemeRecolorArrow(DWORD *lpPixels, int nWidth, int nHeight);
+BOOL UIThemeRecolorBoxes(DWORD *lpPixels, int nWidth, int nHeight);
 void UIThemeRedrawBoxes(HWND hDlg);
 LRESULT CALLBACK UIThemeColorBoxProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK UIThemeColorProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
@@ -2486,39 +2497,56 @@ BOOL UIThemeGetArrowRect(HWND hDlg, RECT *rc)
 
 /********************************************************************
  *
- *  UIThemeRecolorArrow
+ *  UIThemeGetBoxRect
  *
- *Black luminosity arrow of the system color dialog isn't visible on dark background, so replace its color.
+ *Get place of the color boxes in the system color dialog.
  *
  *[in] HWND hDlg  Dialog handle.
+ *[in] int nID    IDC_COLOR_BOX_UI or IDC_COLOR_CUSTOM_UI.
+ *[out] RECT *rc  Rectangle in client coordinates with frame of the selected box.
+ *
+ *Returns: TRUE   success.
+ *         FALSE  no such control.
  ********************************************************************/
-void UIThemeRecolorArrow(HWND hDlg)
+BOOL UIThemeGetBoxRect(HWND hDlg, int nID, RECT *rc)
+{
+  HWND hWndBox=GetDlgItem(hDlg, nID);
+
+  if (!hWndBox)
+    return FALSE;
+  GetWindowRect(hWndBox, rc);
+  MapWindowPoints(NULL, hDlg, (POINT *)rc, 2);
+  InflateRect(rc, 4, 4);
+  return TRUE;
+}
+
+/********************************************************************
+ *
+ *  UIThemeRecolorRect
+ *
+ *Change pixels that are already drawn in the window.
+ *
+ *[in] HWND hWnd                  Window handle.
+ *[in] const RECT *rc             Rectangle in client coordinates.
+ *[in] UITHEMEPIXELPROC lpfnProc  Procedure that changes pixels. First pixel is top left.
+ ********************************************************************/
+void UIThemeRecolorRect(HWND hWnd, const RECT *rc, UITHEMEPIXELPROC lpfnProc)
 {
   BITMAPINFO bmi;
   HBITMAP hBitmap;
   HBITMAP hBitmapOld;
   HDC hDC;
   HDC hMemDC;
-  RECT rc;
   DWORD *lpPixels;
-  COLORREF crText=UIThemeGetColor(UITC_FACETEXT);
-  DWORD dwText=(GetRValue(crText) << 16)|(GetGValue(crText) << 8)|GetBValue(crText);
-  BOOL bChanged=FALSE;
-  int nWidth;
-  int nHeight;
-  int i;
+  int nWidth=rc->right - rc->left;
+  int nHeight=rc->bottom - rc->top;
 
-  if (!UIThemeGetArrowRect(hDlg, &rc))
-    return;
-  nWidth=rc.right - rc.left;
-  nHeight=rc.bottom - rc.top;
-
-  if (hDC=GetDC(hDlg))
+  if (hDC=GetDC(hWnd))
   {
     xmemset(&bmi, 0, sizeof(BITMAPINFO));
     bmi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
     bmi.bmiHeader.biWidth=nWidth;
-    bmi.bmiHeader.biHeight=nHeight;
+    bmi.bmiHeader.biHeight=-nHeight;
     bmi.bmiHeader.biPlanes=1;
     bmi.bmiHeader.biBitCount=32;
     bmi.bmiHeader.biCompression=BI_RGB;
@@ -2527,26 +2555,125 @@ void UIThemeRecolorArrow(HWND hDlg)
     {
       hMemDC=CreateCompatibleDC(hDC);
       hBitmapOld=(HBITMAP)SelectObject(hMemDC, hBitmap);
-      BitBlt(hMemDC, 0, 0, nWidth, nHeight, hDC, rc.left, rc.top, SRCCOPY);
+      BitBlt(hMemDC, 0, 0, nWidth, nHeight, hDC, rc->left, rc->top, SRCCOPY);
       GdiFlush();
 
-      for (i=0; i < nWidth * nHeight; ++i)
-      {
-        if (!(lpPixels[i] & 0x00FFFFFF))
-        {
-          lpPixels[i]=dwText;
-          bChanged=TRUE;
-        }
-      }
-      if (bChanged)
-        BitBlt(hDC, rc.left, rc.top, nWidth, nHeight, hMemDC, 0, 0, SRCCOPY);
+      if (lpfnProc(lpPixels, nWidth, nHeight))
+        BitBlt(hDC, rc->left, rc->top, nWidth, nHeight, hMemDC, 0, 0, SRCCOPY);
 
       SelectObject(hMemDC, hBitmapOld);
       DeleteDC(hMemDC);
       DeleteObject(hBitmap);
     }
-    ReleaseDC(hDlg, hDC);
+    ReleaseDC(hWnd, hDC);
   }
+}
+
+/********************************************************************
+ *
+ *  UIThemeRecolorArrow
+ *
+ *Black luminosity arrow of the system color dialog isn't visible on dark background, so replace its color.
+ *
+ *[in] DWORD *lpPixels  Pixels.
+ *[in] int nWidth       Width in pixels.
+ *[in] int nHeight      Height in pixels.
+ *
+ *Returns: TRUE   pixels are changed.
+ *         FALSE  pixels aren't changed.
+ ********************************************************************/
+BOOL UIThemeRecolorArrow(DWORD *lpPixels, int nWidth, int nHeight)
+{
+  DWORD dwText=UITHEME_PIXEL(UIThemeGetColor(UITC_FACETEXT));
+  BOOL bChanged=FALSE;
+  int i;
+
+  for (i=0; i < nWidth * nHeight; ++i)
+  {
+    if (!(lpPixels[i] & 0x00FFFFFF))
+    {
+      lpPixels[i]=dwText;
+      bChanged=TRUE;
+    }
+  }
+  return bChanged;
+}
+
+/********************************************************************
+ *
+ *  UIThemeRecolorBoxes
+ *
+ *Replace sunken edges of the color boxes with one pixel frame.
+ *
+ *[in] DWORD *lpPixels  Pixels.
+ *[in] int nWidth       Width in pixels.
+ *[in] int nHeight      Height in pixels.
+ *
+ *Returns: TRUE   pixels are changed.
+ *         FALSE  pixels aren't changed.
+ ********************************************************************/
+BOOL UIThemeRecolorBoxes(DWORD *lpPixels, int nWidth, int nHeight)
+{
+  DWORD dwOuter=UITHEME_PIXEL(GetSysColor(COLOR_3DSHADOW));
+  DWORD dwInner=UITHEME_PIXEL(GetSysColor(COLOR_3DDKSHADOW));
+  DWORD dwLight=UITHEME_PIXEL(GetSysColor(COLOR_3DHILIGHT));
+  DWORD dwBorder=UITHEME_PIXEL(UIThemeGetColor(UITC_BORDER));
+  DWORD dwText=UITHEME_PIXEL(UIThemeGetColor(UITC_FACETEXT));
+  DWORD dwRing;
+  DWORD *lpBox;
+  BOOL bChanged=FALSE;
+  int nBoxWidth;
+  int nBoxHeight;
+  int nRing;
+  int x;
+  int y;
+  int i;
+
+  for (y=1; y < nHeight - 4; ++y)
+  {
+    for (x=1; x < nWidth - 4; ++x)
+    {
+      //Find top left corner of the sunken edge
+      lpBox=lpPixels + y * nWidth + x;
+      if ((lpBox[0] & 0x00FFFFFF) != dwOuter || (lpBox[nWidth + 1] & 0x00FFFFFF) != dwInner)
+        continue;
+      for (nBoxWidth=1; x + nBoxWidth < nWidth - 1 && (lpBox[nBoxWidth] & 0x00FFFFFF) == dwOuter; ++nBoxWidth);
+      for (nBoxHeight=1; y + nBoxHeight < nHeight - 1 && (lpBox[nBoxHeight * nWidth] & 0x00FFFFFF) == dwOuter; ++nBoxHeight);
+      if (nBoxWidth < 4 || nBoxHeight < 4 || (lpBox[nBoxWidth] & 0x00FFFFFF) != dwLight || (lpBox[nBoxHeight * nWidth] & 0x00FFFFFF) != dwLight)
+        continue;
+      ++nBoxWidth;
+      ++nBoxHeight;
+
+      //Ring: -1 frame of the selected box, 0 outer edge, 1 inner edge
+      for (nRing=-1; nRing <= 1; ++nRing)
+      {
+        if (nRing == -1)
+        {
+          if ((lpBox[-nWidth - 1] & 0x00FFFFFF) || (lpBox[nBoxHeight * nWidth + nBoxWidth] & 0x00FFFFFF))
+            continue;
+          dwRing=dwText;
+        }
+        else if (nRing == 0)
+          dwRing=dwBorder;
+        else
+          dwRing=lpBox[2 * nWidth + 2];
+
+        for (i=nRing; i < nBoxWidth - nRing; ++i)
+        {
+          lpBox[nRing * nWidth + i]=dwRing;
+          lpBox[(nBoxHeight - 1 - nRing) * nWidth + i]=dwRing;
+        }
+        for (i=nRing; i < nBoxHeight - nRing; ++i)
+        {
+          lpBox[i * nWidth + nRing]=dwRing;
+          lpBox[i * nWidth + nBoxWidth - 1 - nRing]=dwRing;
+        }
+      }
+      bChanged=TRUE;
+      x+=nBoxWidth - 1;
+    }
+  }
+  return bChanged;
 }
 
 /********************************************************************
@@ -2559,21 +2686,12 @@ void UIThemeRecolorArrow(HWND hDlg)
  ********************************************************************/
 void UIThemeRedrawBoxes(HWND hDlg)
 {
-  static const int nBoxes[]={IDC_COLOR_BOX_UI, IDC_COLOR_CUSTOM_UI};
-  HWND hWndBox;
   RECT rc;
-  int i;
 
-  for (i=0; i < (int)(sizeof(nBoxes) / sizeof(int)); ++i)
-  {
-    if (hWndBox=GetDlgItem(hDlg, nBoxes[i]))
-    {
-      GetWindowRect(hWndBox, &rc);
-      MapWindowPoints(NULL, hDlg, (POINT *)&rc, 2);
-      InflateRect(&rc, 4, 4);
-      InvalidateRect(hDlg, &rc, TRUE);
-    }
-  }
+  if (UIThemeGetBoxRect(hDlg, IDC_COLOR_BOX_UI, &rc))
+    InvalidateRect(hDlg, &rc, TRUE);
+  if (UIThemeGetBoxRect(hDlg, IDC_COLOR_CUSTOM_UI, &rc))
+    InvalidateRect(hDlg, &rc, TRUE);
 }
 
 /********************************************************************
@@ -2617,23 +2735,32 @@ LRESULT CALLBACK UIThemeColorProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
 
   lResult=UIThemeDialogProc(hWnd, uMsg, wParam, lParam);
 
-  if (UIThemeIsDrawn() && uMsg == WM_LBUTTONDOWN)
+  if (UIThemeIsDrawn() && IsWindow(hWnd))
   {
-    GetWindowRect(GetDlgItem(hWnd, IDC_COLOR_BOX_UI), &rc);
-    MapWindowPoints(NULL, hWnd, (POINT *)&rc, 2);
-    if ((short)LOWORD(lParam) < rc.right)
-      UIThemeRedrawBoxes(hWnd);
-  }
-
-  if (UIThemeIsDrawn() && UIThemeGetType() == UITT_DARK)
-  {
-    if (uMsg == WM_PAINT || uMsg == WM_MOUSEMOVE || uMsg == WM_LBUTTONDOWN || uMsg == WM_LBUTTONUP)
-      UIThemeRecolorArrow(hWnd);
-    else if (uMsg == WM_COMMAND)
+    if (uMsg == WM_PAINT)
     {
-      //Arrow can be moved after this message
-      if (IsWindow(hWnd) && UIThemeGetArrowRect(hWnd, &rc))
+      if (UIThemeGetBoxRect(hWnd, IDC_COLOR_BOX_UI, &rc))
+        UIThemeRecolorRect(hWnd, &rc, UIThemeRecolorBoxes);
+      if (UIThemeGetBoxRect(hWnd, IDC_COLOR_CUSTOM_UI, &rc))
+        UIThemeRecolorRect(hWnd, &rc, UIThemeRecolorBoxes);
+    }
+    else if (uMsg == WM_LBUTTONDOWN)
+    {
+      if (UIThemeGetBoxRect(hWnd, IDC_COLOR_BOX_UI, &rc) && (short)LOWORD(lParam) < rc.right)
+        UIThemeRedrawBoxes(hWnd);
+    }
+    else if (uMsg == WM_COMMAND && LOWORD(wParam) == IDC_COLOR_ADD_UI)
+      UIThemeRedrawBoxes(hWnd);
+
+    if (UIThemeGetType() == UITT_DARK && UIThemeGetArrowRect(hWnd, &rc))
+    {
+      if (uMsg == WM_PAINT || uMsg == WM_MOUSEMOVE || uMsg == WM_LBUTTONDOWN || uMsg == WM_LBUTTONUP)
+        UIThemeRecolorRect(hWnd, &rc, UIThemeRecolorArrow);
+      else if (uMsg == WM_COMMAND)
+      {
+        //Arrow can be moved after this message
         InvalidateRect(hWnd, &rc, TRUE);
+      }
     }
   }
   return lResult;
