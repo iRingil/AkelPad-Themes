@@ -686,6 +686,19 @@ BOOL CALLBACK MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     ComboBox_AddStringWide(hWndCommand, L"Insert(\"text\")");
     ComboBox_AddStringWide(hWndCommand, L"Call(\"Scripts::Main\", 1, \"EvalCmd.js\", `Command(0);`)");
 
+    //Height of the combobox depends on font only, so make it the same as height of the nearest edit control
+    {
+      RECT rcName;
+      RECT rcCommand;
+      int nHeight;
+
+      GetWindowRect(hWndName, &rcName);
+      GetWindowRect(hWndCommand, &rcCommand);
+      nHeight=(int)SendMessage(hWndCommand, CB_GETITEMHEIGHT, (WPARAM)-1, 0);
+      nHeight+=(rcName.bottom - rcName.top) - (rcCommand.bottom - rcCommand.top);
+      SendMessage(hWndCommand, CB_SETITEMHEIGHT, (WPARAM)-1, nHeight);
+    }
+
     HotkeyListFill(hWndMainList, &hHotkeysStack, wszMainFilter);
 
     lpOldMainFilterProc=(WNDPROC)GetWindowLongPtrWide(hWndFilter, GWLP_WNDPROC);
