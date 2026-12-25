@@ -16,7 +16,8 @@
  * UIThemeEnumControlsProc, UIThemeSetDialog                     *
  * UIThemeSetTip, UIThemeTipProc, UIThemeCBTProc                 *
  * UIThemeEnumTipsProc, UIThemeSetTips, UIThemeSetNextDialog     *
- * UIThemeRecolorItem, UIThemeFontProc                           *
+ * UIThemeRecolorItem, UIThemeFontProc, UIThemeRecolorArrow      *
+ * UIThemeRedrawBoxes, UIThemeColorBoxProc, UIThemeColorProc     *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
@@ -56,6 +57,13 @@
 
 //Controls of the system font dialog, see dlgs.h
 #define IDC_FONT_SAMPLE_UI  0x0444 //stc5
+
+//Controls of the system color dialog, see colordlg.h
+#define IDC_COLOR_LUM_UI     702 //COLOR_LUMSCROLL
+#define IDC_COLOR_RAINBOW_UI 710 //COLOR_RAINBOW
+#define IDC_COLOR_ADD_UI     712 //COLOR_ADD
+#define IDC_COLOR_BOX_UI     720 //COLOR_BOX1
+#define IDC_COLOR_CUSTOM_UI  721 //COLOR_CUSTOM1
 
 //Windows 10 1903, first build with SetPreferredAppMode
 #define UITHEME_MINBUILD    18362
@@ -130,6 +138,11 @@ void UIThemeSetDialog(HWND hDlg);
 void UIThemeSetNextDialog(WNDPROC lpfnProc);
 void UIThemeRecolorItem(HWND hDlg, WPARAM wParam, const DRAWITEMSTRUCT *lpdis);
 LRESULT CALLBACK UIThemeFontProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+BOOL UIThemeGetArrowRect(HWND hDlg, RECT *rc);
+void UIThemeRecolorArrow(HWND hDlg);
+void UIThemeRedrawBoxes(HWND hDlg);
+LRESULT CALLBACK UIThemeColorBoxProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+LRESULT CALLBACK UIThemeColorProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
 #endif //_THEMEFUNC_H_
 
@@ -1381,6 +1394,17 @@ LRESULT CALLBACK UIThemeCBTProc(int iCode, WPARAM wParam, LPARAM lParam)
       }
     }
   }
+  else if (iCode == HCBT_ACTIVATE)
+  {
+    //System color dialog, it can be opened by the plugin
+    if (!GetPropA((HWND)wParam, UITHEME_PROP) && GetDlgItem((HWND)wParam, IDC_COLOR_RAINBOW_UI) && GetDlgItem((HWND)wParam, IDC_COLOR_ADD_UI) && GetDlgItem((HWND)wParam, IDC_COLOR_BOX_UI))
+    {
+      UIThemeSubclass((HWND)wParam, UIThemeColorProc);
+      UIThemeSubclass(GetDlgItem((HWND)wParam, IDC_COLOR_BOX_UI), UIThemeColorBoxProc);
+      UIThemeSubclass(GetDlgItem((HWND)wParam, IDC_COLOR_CUSTOM_UI), UIThemeColorBoxProc);
+      UIThemeSetDialog((HWND)wParam);
+    }
+  }
   return CallNextHookEx(hUIThemeHook, iCode, wParam, lParam);
 }
 
@@ -2428,6 +2452,191 @@ LRESULT CALLBACK UIThemeFontProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPa
     }
   }
   return UIThemeDialogProc(hWnd, uMsg, wParam, lParam);
+}
+
+/********************************************************************
+ *
+ *  UIThemeGetArrowRect
+ *
+ *Get place of the luminosity arrow in the system color dialog.
+ *
+ *[in] HWND hDlg  Dialog handle.
+ *[out] RECT *rc  Rectangle in client coordinates.
+ *
+ *Returns: TRUE   success.
+ *         FALSE  arrow isn't displayed.
+ ********************************************************************/
+BOOL UIThemeGetArrowRect(HWND hDlg, RECT *rc)
+{
+  HWND hWndLum=GetDlgItem(hDlg, IDC_COLOR_LUM_UI);
+  RECT rcClient;
+  int nSize=GetSystemMetrics(SM_CXVSCROLL);
+
+  if (!hWndLum || !IsWindowVisible(hWndLum))
+    return FALSE;
+  GetClientRect(hDlg, &rcClient);
+  GetWindowRect(hWndLum, rc);
+  MapWindowPoints(NULL, hDlg, (POINT *)rc, 2);
+  rc->left=rc->right;
+  rc->right=min(rc->left + nSize, rcClient.right);
+  rc->top=max(rc->top - nSize, 0);
+  rc->bottom+=nSize;
+  return (rc->left < rc->right);
+}
+
+/********************************************************************
+ *
+ *  UIThemeRecolorArrow
+ *
+ *Black luminosity arrow of the system color dialog isn't visible on dark background, so replace its color.
+ *
+ *[in] HWND hDlg  Dialog handle.
+ ********************************************************************/
+void UIThemeRecolorArrow(HWND hDlg)
+{
+  BITMAPINFO bmi;
+  HBITMAP hBitmap;
+  HBITMAP hBitmapOld;
+  HDC hDC;
+  HDC hMemDC;
+  RECT rc;
+  DWORD *lpPixels;
+  COLORREF crText=UIThemeGetColor(UITC_FACETEXT);
+  DWORD dwText=(GetRValue(crText) << 16)|(GetGValue(crText) << 8)|GetBValue(crText);
+  BOOL bChanged=FALSE;
+  int nWidth;
+  int nHeight;
+  int i;
+
+  if (!UIThemeGetArrowRect(hDlg, &rc))
+    return;
+  nWidth=rc.right - rc.left;
+  nHeight=rc.bottom - rc.top;
+
+  if (hDC=GetDC(hDlg))
+  {
+    xmemset(&bmi, 0, sizeof(BITMAPINFO));
+    bmi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth=nWidth;
+    bmi.bmiHeader.biHeight=nHeight;
+    bmi.bmiHeader.biPlanes=1;
+    bmi.bmiHeader.biBitCount=32;
+    bmi.bmiHeader.biCompression=BI_RGB;
+
+    if (hBitmap=CreateDIBSection(hDC, &bmi, DIB_RGB_COLORS, (void **)&lpPixels, NULL, 0))
+    {
+      hMemDC=CreateCompatibleDC(hDC);
+      hBitmapOld=(HBITMAP)SelectObject(hMemDC, hBitmap);
+      BitBlt(hMemDC, 0, 0, nWidth, nHeight, hDC, rc.left, rc.top, SRCCOPY);
+      GdiFlush();
+
+      for (i=0; i < nWidth * nHeight; ++i)
+      {
+        if (!(lpPixels[i] & 0x00FFFFFF))
+        {
+          lpPixels[i]=dwText;
+          bChanged=TRUE;
+        }
+      }
+      if (bChanged)
+        BitBlt(hDC, rc.left, rc.top, nWidth, nHeight, hMemDC, 0, 0, SRCCOPY);
+
+      SelectObject(hMemDC, hBitmapOld);
+      DeleteDC(hMemDC);
+      DeleteObject(hBitmap);
+    }
+    ReleaseDC(hDlg, hDC);
+  }
+}
+
+/********************************************************************
+ *
+ *  UIThemeRedrawBoxes
+ *
+ *System color dialog erases frame of the previous selected color with system color, so redraw all boxes.
+ *
+ *[in] HWND hDlg  Dialog handle.
+ ********************************************************************/
+void UIThemeRedrawBoxes(HWND hDlg)
+{
+  static const int nBoxes[]={IDC_COLOR_BOX_UI, IDC_COLOR_CUSTOM_UI};
+  HWND hWndBox;
+  RECT rc;
+  int i;
+
+  for (i=0; i < (int)(sizeof(nBoxes) / sizeof(int)); ++i)
+  {
+    if (hWndBox=GetDlgItem(hDlg, nBoxes[i]))
+    {
+      GetWindowRect(hWndBox, &rc);
+      MapWindowPoints(NULL, hDlg, (POINT *)&rc, 2);
+      InflateRect(&rc, 4, 4);
+      InvalidateRect(hDlg, &rc, TRUE);
+    }
+  }
+}
+
+/********************************************************************
+ *
+ *  UIThemeColorBoxProc
+ *
+ *Procedure of the color boxes in the system color dialog.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeColorBoxProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  //Dialog processes WM_KEYDOWN in the message hook
+  if (uMsg == WM_KEYUP && UIThemeIsDrawn())
+    UIThemeRedrawBoxes(GetParent(hWnd));
+  return UIThemeStaticProc(hWnd, uMsg, wParam, lParam);
+}
+
+/********************************************************************
+ *
+ *  UIThemeColorProc
+ *
+ *Procedure of the system color dialog. Set colors of the dialog and its controls.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeColorProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  LRESULT lResult;
+  RECT rc;
+
+  lResult=UIThemeDialogProc(hWnd, uMsg, wParam, lParam);
+
+  if (UIThemeIsDrawn() && uMsg == WM_LBUTTONDOWN)
+  {
+    GetWindowRect(GetDlgItem(hWnd, IDC_COLOR_BOX_UI), &rc);
+    MapWindowPoints(NULL, hWnd, (POINT *)&rc, 2);
+    if ((short)LOWORD(lParam) < rc.right)
+      UIThemeRedrawBoxes(hWnd);
+  }
+
+  if (UIThemeIsDrawn() && UIThemeGetType() == UITT_DARK)
+  {
+    if (uMsg == WM_PAINT || uMsg == WM_MOUSEMOVE || uMsg == WM_LBUTTONDOWN || uMsg == WM_LBUTTONUP)
+      UIThemeRecolorArrow(hWnd);
+    else if (uMsg == WM_COMMAND)
+    {
+      //Arrow can be moved after this message
+      if (IsWindow(hWnd) && UIThemeGetArrowRect(hWnd, &rc))
+        InvalidateRect(hWnd, &rc, TRUE);
+    }
+  }
+  return lResult;
 }
 
 #endif //THEME_FUNCTIONS
