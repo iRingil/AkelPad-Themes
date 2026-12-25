@@ -104,6 +104,15 @@
 
 #define AKDLL_FREEMESSAGELOOP (WM_USER + 50)
 
+//Default colors that replaced with colors of the window theme
+#define DEFCR_TEXT            RGB(0x00, 0x00, 0x00)
+#define DEFCR_BK              RGB(0xE8, 0xE4, 0xE0)
+#define DEFCR_BORDER          RGB(0x80, 0x80, 0x80)
+#define DEFCR_BOOKMARKTEXT    RGB(0x00, 0x00, 0x00)
+#define DEFCR_BOOKMARKBK      RGB(0xFF, 0xFF, 0xFF)
+#define DEFCR_BOOKMARKBORDER  RGB(0x00, 0x00, 0x00)
+#define DEFCR_RULERSCALE      RGB(0x80, 0x80, 0x80)
+
 #define OF_SETTINGS       0x1
 
 //UpdateEdit flags
@@ -236,6 +245,7 @@ void ShowBoookmarksMenu(WINDOWBOARD *lpBoard, int x, int y, BOOL bSettings);
 void SetEditRect(AEHDOC hDocEdit, HWND hWndEdit, int nNewWidth, int nOldWidth, int nNewHeight, int nOldHeight);
 HWND GetCurEdit();
 HWND GetFocusEdit();
+COLORREF GetThemeColor(COLORREF crColor, COLORREF crDefault, int nColor);
 void GetCoderColors(HWND hWnd);
 int GetMaxNumberWidth(HDC hDC, int *nNumberAverageWidth);
 void GetPosFromChar(HWND hWnd, INT_PTR nCharIndex, POINT *pt);
@@ -280,15 +290,15 @@ BOOL bCoderTheme=TRUE;
 DWORD dwStatusPosType=0;
 STACKWINDOWBOARD hWindowStack={0};
 FRAMEDATA *lpFrameLostFocus=NULL;
-COLORREF crBoardText=RGB(0x00, 0x00, 0x00);
-COLORREF crBoardBk=RGB(0xE8, 0xE4, 0xE0);
-COLORREF crBoardBorder=RGB(0x80, 0x80, 0x80);
-COLORREF crBoardBookmarkText=RGB(0x00, 0x00, 0x00);
-COLORREF crBoardBookmarkBk=RGB(0xFF, 0xFF, 0xFF);
-COLORREF crBoardBookmarkBorder=RGB(0x00, 0x00, 0x00);
+COLORREF crBoardText=DEFCR_TEXT;
+COLORREF crBoardBk=DEFCR_BK;
+COLORREF crBoardBorder=DEFCR_BORDER;
+COLORREF crBoardBookmarkText=DEFCR_BOOKMARKTEXT;
+COLORREF crBoardBookmarkBk=DEFCR_BOOKMARKBK;
+COLORREF crBoardBookmarkBorder=DEFCR_BOOKMARKBORDER;
 COLORREF crBoardLineUnsaved=RGB(0xF8, 0xFB, 0x25); //RGB(0xFF, 0x00, 0x00);
 COLORREF crBoardLineSaved=RGB(0xA5, 0xF1, 0x2E);
-COLORREF crBoardRulerScale=RGB(0x80, 0x80, 0x80);
+COLORREF crBoardRulerScale=DEFCR_RULERSCALE;
 COLORREF crBoardRulerCaret=RGB(0xF8, 0xFB, 0x25);
 COLORREF crDrawBoardText;
 COLORREF crDrawBoardBk;
@@ -862,12 +872,18 @@ BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     nRulerCaretWidthDlg=nRulerCaretWidth;
 
     PostMessage(hDlg, WM_COMMAND, IDC_SHOWBOARD, 0);
+
+    if (SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
+      SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_DRAWITEM)
   {
     DRAWITEMSTRUCT *dis=(DRAWITEMSTRUCT *)lParam;
     HBRUSH hBrush;
     DWORD dwColor=GetSysColor(COLOR_BTNFACE);
+
+    if (SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
+      dwColor=(DWORD)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_FACE, 0);
 
     if (wParam == IDC_TEXTCOLOR_BUTTON)
     {
@@ -1246,6 +1262,10 @@ LRESULT CALLBACK NewMainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
       if (bShowBoard) UpdateEditAndClones(lpFrame->ei.hWndEdit, UE_FIRSTPIXEL);
     }
+  }
+  else if (uMsg == AKDN_UITHEME)
+  {
+    if (bShowBoard) UpdateEditAll(UE_ALLRECT);
   }
   else if (uMsg == AKDN_EDIT_ONFINISH)
   {
@@ -2925,6 +2945,14 @@ HWND GetFocusEdit()
   return GetCurEdit();
 }
 
+COLORREF GetThemeColor(COLORREF crColor, COLORREF crDefault, int nColor)
+{
+  //Colors changed by user are not replaced
+  if (crColor == crDefault)
+    return (COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, nColor, 0);
+  return crColor;
+}
+
 void GetCoderColors(HWND hWnd)
 {
   //Default colors
@@ -2938,6 +2966,18 @@ void GetCoderColors(HWND hWnd)
   crDrawBoardLineSaved=crBoardLineSaved;
   crDrawBoardRulerCaret=crBoardRulerCaret;
   crDrawBoardRulerScale=crBoardRulerScale;
+
+  //Window theme. Old AkelPad version returns zero (UITT_STANDARD).
+  if (SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
+  {
+    crDrawBoardText=GetThemeColor(crBoardText, DEFCR_TEXT, UITC_FACETEXT);
+    crDrawBoardBk=GetThemeColor(crBoardBk, DEFCR_BK, UITC_FACE);
+    crDrawBoardBorder=GetThemeColor(crBoardBorder, DEFCR_BORDER, UITC_BORDER);
+    crDrawBoardBookmarkText=GetThemeColor(crBoardBookmarkText, DEFCR_BOOKMARKTEXT, UITC_SELECTIONTEXT);
+    crDrawBoardBookmarkBk=GetThemeColor(crBoardBookmarkBk, DEFCR_BOOKMARKBK, UITC_SELECTION);
+    crDrawBoardBookmarkBorder=GetThemeColor(crBoardBookmarkBorder, DEFCR_BOOKMARKBORDER, UITC_BORDER);
+    crDrawBoardRulerScale=GetThemeColor(crBoardRulerScale, DEFCR_RULERSCALE, UITC_GRAYTEXT);
+  }
 
   if (bCoderTheme)
   {
