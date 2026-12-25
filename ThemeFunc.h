@@ -12,7 +12,8 @@
  * UIThemeDrawFrame, UIThemeDrawGrip, UIThemeDialogProc          *
  * UIThemeEdgeProc, UIThemeButtonProc, UIThemeComboProc          *
  * UIThemeHeaderProc, UIThemeTabProc, UIThemeHotkeyProc          *
- * UIThemeStaticProc, UIThemeEnumControlsProc, UIThemeSetDialog  *
+ * UIThemeStaticProc, UIThemeSetListChecks                       *
+ * UIThemeEnumControlsProc, UIThemeSetDialog                     *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
@@ -97,6 +98,7 @@ LRESULT CALLBACK UIThemeStaticProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
 LRESULT CALLBACK UIThemeHeaderProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK UIThemeTabProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK UIThemeHotkeyProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+void UIThemeSetListChecks(HWND hWnd);
 BOOL CALLBACK UIThemeEnumControlsProc(HWND hWnd, LPARAM lParam);
 void UIThemeSetDialog(HWND hDlg);
 
@@ -1779,6 +1781,95 @@ LRESULT CALLBACK UIThemeHotkeyProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
 
 /********************************************************************
  *
+ *  UIThemeSetListChecks
+ *
+ *Set check box images of the list according to the current theme.
+ *
+ *[in] HWND hWnd  List handle.
+ *
+ *Note:
+ *  System always draws these images for the light background.
+ ********************************************************************/
+void UIThemeSetListChecks(HWND hWnd)
+{
+  HIMAGELIST hImageList;
+  HIMAGELIST hImageListOld;
+  HTHEME_UI hTheme;
+  HDC hDC;
+  HDC hMemDC;
+  HBITMAP hBitmap;
+  HBITMAP hBitmapOld;
+  HBRUSH hBrush;
+  RECT rcImage;
+  RECT rcBox;
+  SIZE sizeBox;
+  COLORREF crBk=UIThemeGetColor(UITC_WINDOW);
+  int nWidth;
+  int nHeight;
+  int i;
+
+  if (!(SendMessage(hWnd, LVM_GETEXTENDEDLISTVIEWSTYLE, 0, 0) & LVS_EX_CHECKBOXES))
+    return;
+  if (!(hImageListOld=(HIMAGELIST)SendMessage(hWnd, LVM_GETIMAGELIST, LVSIL_STATE, 0)))
+    return;
+  if (!OpenThemeDataPtr || !CloseThemeDataPtr || !DrawThemeBackgroundPtr || !GetThemePartSizePtr)
+    return;
+  if (!ImageList_GetIconSize(hImageListOld, &nWidth, &nHeight))
+    return;
+
+  //List has its own window theme, in which dark check box isn't found, so use parent window
+  if (hTheme=OpenThemeDataPtr(GetParent(hWnd), (UIThemeGetType() == UITT_DARK)?L"DarkMode_Explorer::Button":L"Button"))
+  {
+    if (hDC=GetDC(hWnd))
+    {
+      if (hImageList=ImageList_Create(nWidth, nHeight, ILC_COLOR32|ILC_MASK, 2, 0))
+      {
+        hMemDC=CreateCompatibleDC(hDC);
+        hBitmap=CreateCompatibleBitmap(hDC, nWidth * 2, nHeight);
+        hBitmapOld=(HBITMAP)SelectObject(hMemDC, hBitmap);
+
+        SetRect(&rcImage, 0, 0, nWidth * 2, nHeight);
+        if (hBrush=CreateSolidBrush(crBk))
+        {
+          FillRect(hMemDC, &rcImage, hBrush);
+          DeleteObject(hBrush);
+        }
+
+        //Unchecked and checked images
+        for (i=0; i < 2; ++i)
+        {
+          sizeBox.cx=nWidth;
+          sizeBox.cy=nHeight;
+          GetThemePartSizePtr(hTheme, hMemDC, UITHEME_BP_CHECK, i * 4 + 1, NULL, 1 /*TS_TRUE*/, &sizeBox);
+          sizeBox.cx=min(sizeBox.cx, nWidth);
+          sizeBox.cy=min(sizeBox.cy, nHeight);
+          rcBox.left=i * nWidth + (nWidth - sizeBox.cx) / 2;
+          rcBox.top=(nHeight - sizeBox.cy) / 2;
+          rcBox.right=rcBox.left + sizeBox.cx;
+          rcBox.bottom=rcBox.top + sizeBox.cy;
+          DrawThemeBackgroundPtr(hTheme, hMemDC, UITHEME_BP_CHECK, i * 4 + 1, &rcBox, NULL);
+        }
+        SelectObject(hMemDC, hBitmapOld);
+        DeleteDC(hMemDC);
+
+        if (ImageList_AddMasked(hImageList, hBitmap, crBk) == 0)
+        {
+          //List destroys last image list itself
+          SendMessage(hWnd, LVM_SETIMAGELIST, LVSIL_STATE, (LPARAM)hImageList);
+          ImageList_Destroy(hImageListOld);
+        }
+        else ImageList_Destroy(hImageList);
+
+        DeleteObject(hBitmap);
+      }
+      ReleaseDC(hWnd, hDC);
+    }
+    CloseThemeDataPtr(hTheme);
+  }
+}
+
+/********************************************************************
+ *
  *  UIThemeEnumControlsProc
  *
  *Set colors of the dialog control. Callback for EnumChildWindows.
@@ -1826,6 +1917,7 @@ BOOL CALLBACK UIThemeEnumControlsProc(HWND hWnd, LPARAM lParam)
     //Color of the grid lines can't be changed
     if (UIThemeIsDrawn())
       SendMessage(hWnd, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_GRIDLINES, 0);
+    UIThemeSetListChecks(hWnd);
     UIThemeSubclass(hWnd, UIThemeEdgeProc);
   }
   else if (!xstrcmpiW(wszClass, L"SysHeader32"))
