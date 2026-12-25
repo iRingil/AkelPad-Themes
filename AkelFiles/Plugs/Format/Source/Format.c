@@ -1044,6 +1044,8 @@ BOOL CALLBACK CryptDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     SendMessage(hWndPass1, EM_LIMITTEXT, (WPARAM)MAX_PATH, 0);
     if (bGlobalEncrypt) SendMessage(hWndPass2, EM_LIMITTEXT, (WPARAM)MAX_PATH, 0);
     EnableWindow(hWndOK, FALSE);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {

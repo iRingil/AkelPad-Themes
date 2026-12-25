@@ -42,6 +42,29 @@
 #define UD_NONUNLOAD_UNCHANGE   0x4  //Don't unload plugin and don't change active status.
 #define UD_HOTKEY_DODEFAULT     0x8  //Do default hotkey processing.
 
+//Window theme type
+#define UITT_STANDARD             0  //Standard theme, window elements are drawn by the system.
+#define UITT_DARK                 1  //Dark theme.
+#define UITT_LIGHT                2  //Light theme with own colors.
+
+//Window theme colors
+#define UITC_FACE                 0  //Background of panels, dialogs and buttons.
+#define UITC_FACETEXT             1  //Text on UITC_FACE.
+#define UITC_GRAYTEXT             2  //Disabled text.
+#define UITC_BORDER               3  //Borders and separators.
+#define UITC_HOT                  4  //Background of the element under cursor.
+#define UITC_WINDOW               5  //Background of lists and edit controls.
+#define UITC_WINDOWTEXT           6  //Text on UITC_WINDOW.
+#define UITC_SELECTION            7  //Background of the selected element.
+#define UITC_SELECTIONTEXT        8  //Text on UITC_SELECTION.
+#define UITC_CAPTION              9  //Window caption.
+#define UITC_CAPTIONTEXT         10  //Text on UITC_CAPTION.
+#define UITC_MENU                11  //Background of the menu bar.
+#define UITC_MENUTEXT            12  //Text on UITC_MENU.
+#define UITC_TAB                 13  //Background of the inactive tab.
+#define UITC_TABACTIVE           14  //Background of the active tab.
+#define UITC_COUNT               15  //Number of colors.
+
 //Hotkey owner
 #define HKO_NONE                  0  //Hotkey is not assigned.
 #define HKO_PLUGINFUNCTION        1  //Hotkey assigned to plugin function.
@@ -2350,6 +2373,7 @@ typedef struct {
 #define AKDN_INITDIALOGBEGIN        (WM_USER + 63)  //0x43F
 #define AKDN_INITDIALOGEND          (WM_USER + 64)  //0x440
 #define AKDN_HOTKEYGLOBAL           (WM_USER + 70)  //0x446
+#define AKDN_UITHEME                (WM_USER + 71)  //0x447
 #define AKDN_POSTDOCUMENT_START     (WM_USER + 81)  //0x451
 #define AKDN_POSTDOCUMENT_FINISH    (WM_USER + 82)  //0x452
 
@@ -2453,6 +2477,9 @@ typedef struct {
 #define AKD_SETHOTKEYINPUT         (WM_USER + 256)
 #define AKD_RESIZEDIALOG           (WM_USER + 257)
 #define AKD_UPDATESTATUSUSER       (WM_USER + 258)
+#define AKD_GETUITHEME             (WM_USER + 259)
+#define AKD_GETUICOLOR             (WM_USER + 260)
+#define AKD_SETUIDIALOG            (WM_USER + 262)
 
 //Frames
 #define AKD_FRAMEACTIVATE          (WM_USER + 261)
@@ -2991,6 +3018,21 @@ AKDN_HOTKEYGLOBAL
 _________________
 
 Same as AKDN_HOTKEY, but sends to the main procedure before any other keyboard key processing.
+
+
+AKDN_UITHEME
+____________
+
+Notification message, sends to the main procedure after window theme has been changed.
+
+(int)wParam == new theme type, see UITT_* defines.
+lParam      == not used.
+
+Return Value
+ Zero.
+
+Remarks
+ Use AKD_GETUICOLOR to get colors of the new theme.
 
 
 AKDN_POSTDOCUMENT_START
@@ -4443,6 +4485,55 @@ Return Value
 
 Example:
  SendMessage(pd->hMainWnd, AKD_UPDATESTATUSUSER, 0, 0);
+
+
+AKD_GETUITHEME
+______________
+
+Get window theme type.
+
+wParam == not used.
+lParam == not used.
+
+Return Value
+ See UITT_* defines.
+
+Example:
+ BOOL bDark=(SendMessage(pd->hMainWnd, AKD_GETUITHEME, 0, 0) == UITT_DARK);
+
+
+AKD_GETUICOLOR
+______________
+
+Get window theme color. If standard theme is active, then corresponding system color is returned.
+
+(int)wParam == color, see UITC_* defines.
+lParam      == not used.
+
+Return Value
+ COLORREF value or CLR_INVALID if color is unknown.
+
+Example:
+ HBRUSH hBrush=CreateSolidBrush((COLORREF)SendMessage(pd->hMainWnd, AKD_GETUICOLOR, UITC_FACE, 0));
+
+
+AKD_SETUIDIALOG
+_______________
+
+Draw dialog and its controls with colors of the current window theme.
+
+(HWND)wParam == dialog window handle.
+lParam       == not used.
+
+Return Value
+ Zero.
+
+Remarks
+ Send it at the end of WM_INITDIALOG. Modeless dialog should send it again after AKDN_UITHEME.
+ Colors of the owner-drawn controls and edit windows with own colors are not changed.
+
+Example:
+ SendMessage(pd->hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
 
 
 AKD_FRAMEACTIVATE
