@@ -8,6 +8,9 @@
  * UIThemeDrawMenuBitmap, UIThemeMessages, UIThemeIsDrawn        *
  * UIThemeFillRect, UIThemeStatusMessages, UIThemeTabMessages    *
  * UIThemeSetScroll, UIThemeDrawEdge, UIThemeSetCaption          *
+ * UIThemeGetFrameButtons, UIThemeDrawFrameButton                *
+ * UIThemeDrawFrameWindow, UIThemeSetFrameHot                    *
+ * UIThemeFrameMessages                                          *
  * UIThemeSubclass, UIThemeCallProc, UIThemeIsControl            *
  * UIThemeDrawFrame, UIThemeDrawGrip, UIThemeDialogProc          *
  * UIThemeEdgeProc, UIThemeButtonProc, UIThemeComboProc          *
@@ -28,6 +31,14 @@
 //Undocumented menu bar messages (Vista+)
 #define WM_UAHDRAWMENU      0x0091 //lParam is a pointer to a UAHMENU structure.
 #define WM_UAHDRAWMENUITEM  0x0092 //lParam is a pointer to a UAHDRAWMENUITEM structure.
+
+//Undocumented messages, system asks to draw window caption and frame
+#define WM_NCUAHDRAWCAPTION 0x00AE
+#define WM_NCUAHDRAWFRAME   0x00AF
+
+//Windows 2000+
+#define WM_NCMOUSELEAVE_UI  0x02A2
+#define TME_NONCLIENT_UI    0x00000010
 
 //DwmSetWindowAttribute attributes
 #define DWMWA_DARKMODE_OLD  19 //Windows 10 before 2004.
@@ -122,6 +133,11 @@ BOOL UIThemeTabMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRES
 void UIThemeSetScroll(HWND hWnd);
 void UIThemeDrawEdge(HWND hWnd);
 void UIThemeSetCaption(HWND hWnd);
+BOOL UIThemeGetFrameButtons(HWND hWnd, RECT *rcMin, RECT *rcMax, RECT *rcClose);
+void UIThemeDrawFrameButton(HDC hDC, const RECT *rc, int nButton, BOOL bRestore, BOOL bHot, int nTextColor);
+void UIThemeDrawFrameWindow(HWND hWnd);
+void UIThemeSetFrameHot(HWND hWnd, int nButton);
+BOOL UIThemeFrameMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT *lResult);
 void UIThemeSubclass(HWND hWnd, WNDPROC lpfnProc);
 LRESULT UIThemeCallProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 BOOL UIThemeIsControl(HWND hWnd);
@@ -298,6 +314,10 @@ static HRESULT (WINAPI *GetThemePartSizePtr)(HTHEME_UI, HDC, int, int, const REC
 //Dialog brushes
 static HBRUSH hUIThemeFaceBrush=NULL;
 static HBRUSH hUIThemeWindowBrush=NULL;
+
+//Button of the MDI child window that is under cursor
+static HWND hWndUIThemeHot=NULL;
+static int nUIThemeHot=HTNOWHERE;
 
 //Hook for new tooltips
 static HHOOK hUIThemeHook=NULL;
@@ -1097,6 +1117,387 @@ void UIThemeDrawEdge(HWND hWnd)
       ReleaseDC(hWnd, hDC);
     }
   }
+}
+
+/********************************************************************
+ *
+ *  UIThemeGetFrameButtons
+ *
+ *Get buttons of the MDI child window.
+ *
+ *[in] HWND hWnd       MDI child window handle.
+ *[out] RECT *rcMin    Rectangle of the minimize button in window coordinates.
+ *[out] RECT *rcMax    Rectangle of the maximize button in window coordinates.
+ *[out] RECT *rcClose  Rectangle of the close button in window coordinates.
+ *
+ *Returns: TRUE   success.
+ *         FALSE  window doesn't have visible buttons.
+ *
+ *Note:
+ *  WM_GETTITLEBARINFOEX returns places of the classic buttons, so find real places with WM_NCHITTEST.
+ ********************************************************************/
+BOOL UIThemeGetFrameButtons(HWND hWnd, RECT *rcMin, RECT *rcMax, RECT *rcClose)
+{
+  RECT rcWindow;
+  RECT rcClient;
+  RECT *rcButton;
+  int nHit;
+  int nCaption;
+  int x;
+  int y;
+
+  SetRectEmpty(rcMin);
+  SetRectEmpty(rcMax);
+  SetRectEmpty(rcClose);
+  if (!GetWindowRect(hWnd, &rcWindow))
+    return FALSE;
+  if (IsIconic(hWnd))
+    nCaption=rcWindow.bottom - rcWindow.top;
+  else
+  {
+    GetClientRect(hWnd, &rcClient);
+    MapWindowPoints(hWnd, NULL, (POINT *)&rcClient, 2);
+    nCaption=rcClient.top - rcWindow.top;
+  }
+
+  //Horizontal bounds
+  y=rcWindow.top + nCaption / 2;
+  for (x=rcWindow.right - 1; x >= rcWindow.left; --x)
+  {
+    nHit=(int)DefWindowProcW(hWnd, WM_NCHITTEST, 0, MAKELPARAM(x, y));
+    if (nHit == HTCLOSE)
+      rcButton=rcClose;
+    else if (nHit == HTMAXBUTTON)
+      rcButton=rcMax;
+    else if (nHit == HTMINBUTTON)
+      rcButton=rcMin;
+    else if (IsRectEmpty(rcMin))
+      continue;
+    else
+      break;
+
+    if (!rcButton->right)
+      rcButton->right=x - rcWindow.left + 1;
+    rcButton->left=x - rcWindow.left;
+    rcButton->bottom=1;
+  }
+  if (IsRectEmpty(rcMin) || IsRectEmpty(rcMax) || IsRectEmpty(rcClose))
+    return FALSE;
+
+  //Vertical bounds
+  x=rcWindow.left + (rcClose->left + rcClose->right) / 2;
+  for (y=nCaption / 2; y > 0 && DefWindowProcW(hWnd, WM_NCHITTEST, 0, MAKELPARAM(x, rcWindow.top + y - 1)) == HTCLOSE; --y);
+  rcMin->top=rcMax->top=rcClose->top=y;
+  for (y=nCaption / 2; y < nCaption && DefWindowProcW(hWnd, WM_NCHITTEST, 0, MAKELPARAM(x, rcWindow.top + y)) == HTCLOSE; ++y);
+  rcMin->bottom=rcMax->bottom=rcClose->bottom=y;
+  return TRUE;
+}
+
+/********************************************************************
+ *
+ *  UIThemeDrawFrameButton
+ *
+ *Draw button of the MDI child window.
+ *
+ *[in] HDC hDC         Device context.
+ *[in] const RECT *rc  Button rectangle.
+ *[in] int nButton     HTMINBUTTON, HTMAXBUTTON or HTCLOSE.
+ *[in] BOOL bRestore   TRUE   draw restore sign.
+ *                     FALSE  draw sign of the button.
+ *[in] BOOL bHot       TRUE   button is under cursor.
+ *                     FALSE  button isn't under cursor.
+ *[in] int nTextColor  Color of the sign, see UITC_* defines.
+ ********************************************************************/
+void UIThemeDrawFrameButton(HDC hDC, const RECT *rc, int nButton, BOOL bRestore, BOOL bHot, int nTextColor)
+{
+  HPEN hPen;
+  HPEN hPenOld;
+  HBRUSH hBrushOld;
+  int nSize=MulDiv(GetSystemMetrics(SM_CXSMICON), 10, 16);
+  int nWidth=max(GetSystemMetrics(SM_CXSMICON) / 16, 1);
+  int nShift=nSize / 5;
+  int x=(rc->left + rc->right - nSize) / 2;
+  int y=(rc->top + rc->bottom - nSize) / 2;
+
+  if (bHot)
+    UIThemeFillRect(hDC, rc->left, rc->top, rc->right, rc->bottom, UITC_BORDER);
+
+  if (hPen=CreatePen(PS_SOLID, nWidth, UIThemeGetColor(bHot?UITC_FACETEXT:nTextColor)))
+  {
+    hPenOld=(HPEN)SelectObject(hDC, hPen);
+    hBrushOld=(HBRUSH)SelectObject(hDC, GetStockObject(NULL_BRUSH));
+
+    if (nButton == HTCLOSE)
+    {
+      MoveToEx(hDC, x, y, NULL);
+      LineTo(hDC, x + nSize, y + nSize);
+      MoveToEx(hDC, x, y + nSize - 1, NULL);
+      LineTo(hDC, x + nSize, y - 1);
+    }
+    else if (bRestore)
+    {
+      Rectangle(hDC, x, y + nShift, x + nSize - nShift, y + nSize);
+      MoveToEx(hDC, x + nShift, y + nShift, NULL);
+      LineTo(hDC, x + nShift, y);
+      LineTo(hDC, x + nSize - 1, y);
+      LineTo(hDC, x + nSize - 1, y + nSize - nShift - 1);
+      LineTo(hDC, x + nSize - nShift - 1, y + nSize - nShift - 1);
+    }
+    else if (nButton == HTMAXBUTTON)
+      Rectangle(hDC, x, y, x + nSize, y + nSize);
+    else
+    {
+      MoveToEx(hDC, x, y + nSize / 2, NULL);
+      LineTo(hDC, x + nSize, y + nSize / 2);
+    }
+    SelectObject(hDC, hBrushOld);
+    SelectObject(hDC, hPenOld);
+    DeleteObject(hPen);
+  }
+}
+
+/********************************************************************
+ *
+ *  UIThemeDrawFrameWindow
+ *
+ *Draw caption and borders of the MDI child window with colors of the current theme.
+ *
+ *[in] HWND hWnd  MDI child window handle.
+ ********************************************************************/
+void UIThemeDrawFrameWindow(HWND hWnd)
+{
+  wchar_t wszText[MAX_PATH];
+  NONCLIENTMETRICSW ncm;
+  WINDOWINFO wi;
+  RECT rcWindow;
+  RECT rcClient;
+  RECT rcMin;
+  RECT rcMax;
+  RECT rcClose;
+  RECT rcText;
+  HDC hDC;
+  HDC hMemDC;
+  HBITMAP hBitmap;
+  HBITMAP hBitmapOld;
+  HFONT hFont;
+  HFONT hFontOld;
+  HICON hIcon;
+  BOOL bIconic=IsIconic(hWnd);
+  int nBackColor;
+  int nTextColor;
+  int nIconSize=GetSystemMetrics(SM_CXSMICON);
+  int nHot=(hWndUIThemeHot == hWnd)?nUIThemeHot:HTNOWHERE;
+
+  wi.cbSize=sizeof(WINDOWINFO);
+  if (!GetWindowInfo(hWnd, &wi) || !UIThemeGetFrameButtons(hWnd, &rcMin, &rcMax, &rcClose))
+    return;
+  nBackColor=(wi.dwWindowStatus & WS_ACTIVECAPTION)?UITC_HOT:UITC_FACE;
+  nTextColor=(wi.dwWindowStatus & WS_ACTIVECAPTION)?UITC_CAPTIONTEXT:UITC_GRAYTEXT;
+
+  rcWindow=wi.rcWindow;
+  rcClient=wi.rcClient;
+  OffsetRect(&rcClient, -rcWindow.left, -rcWindow.top);
+  OffsetRect(&rcWindow, -rcWindow.left, -rcWindow.top);
+  if (bIconic)
+    SetRect(&rcClient, 0, rcWindow.bottom, rcWindow.right, rcWindow.bottom);
+
+  if (hDC=GetWindowDC(hWnd))
+  {
+    //Borders
+    UIThemeFillRect(hDC, 0, rcClient.top, rcClient.left, rcWindow.bottom, nBackColor);
+    UIThemeFillRect(hDC, rcClient.right, rcClient.top, rcWindow.right, rcWindow.bottom, nBackColor);
+    UIThemeFillRect(hDC, rcClient.left, rcClient.bottom, rcClient.right, rcWindow.bottom, nBackColor);
+
+    //Caption
+    if (hMemDC=CreateCompatibleDC(hDC))
+    {
+      if (hBitmap=CreateCompatibleBitmap(hDC, rcWindow.right, rcClient.top))
+      {
+        hBitmapOld=(HBITMAP)SelectObject(hMemDC, hBitmap);
+        UIThemeFillRect(hMemDC, 0, 0, rcWindow.right, rcClient.top, nBackColor);
+
+        rcText.left=(int)wi.cxWindowBorders;
+        rcText.top=rcClose.top;
+        rcText.right=rcMin.left - nIconSize / 4;
+        rcText.bottom=rcClose.bottom;
+        hIcon=(HICON)SendMessage(hWnd, WM_GETICON, ICON_SMALL, 0);
+
+        //Minimized window doesn't have place for the icon
+        if (hIcon && rcText.left + nIconSize <= rcMin.left)
+        {
+          DrawIconEx(hMemDC, rcText.left, (rcText.top + rcText.bottom - nIconSize) / 2, hIcon, nIconSize, nIconSize, 0, NULL, DI_NORMAL);
+          rcText.left+=nIconSize + nIconSize / 4;
+        }
+
+        ncm.cbSize=sizeof(NONCLIENTMETRICSW);
+        if (SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(NONCLIENTMETRICSW), &ncm, 0))
+          hFont=CreateFontIndirectW(&ncm.lfCaptionFont);
+        else
+          hFont=NULL;
+        hFontOld=(HFONT)SelectObject(hMemDC, hFont?hFont:GetStockObject(DEFAULT_GUI_FONT));
+        SetBkMode(hMemDC, TRANSPARENT);
+        SetTextColor(hMemDC, UIThemeGetColor(nTextColor));
+        GetWindowTextW(hWnd, wszText, MAX_PATH);
+        DrawTextW(hMemDC, wszText, -1, &rcText, DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX|DT_END_ELLIPSIS);
+        SelectObject(hMemDC, hFontOld);
+        if (hFont) DeleteObject(hFont);
+
+        UIThemeDrawFrameButton(hMemDC, &rcMin, HTMINBUTTON, bIconic, nHot == HTMINBUTTON, nTextColor);
+        UIThemeDrawFrameButton(hMemDC, &rcMax, HTMAXBUTTON, IsZoomed(hWnd), nHot == HTMAXBUTTON, nTextColor);
+        UIThemeDrawFrameButton(hMemDC, &rcClose, HTCLOSE, FALSE, nHot == HTCLOSE, nTextColor);
+
+        BitBlt(hDC, 0, 0, rcWindow.right, rcClient.top, hMemDC, 0, 0, SRCCOPY);
+        SelectObject(hMemDC, hBitmapOld);
+        DeleteObject(hBitmap);
+      }
+      DeleteDC(hMemDC);
+    }
+    UIThemeDrawFrame(hDC, &rcWindow, UITC_BORDER);
+    ReleaseDC(hWnd, hDC);
+  }
+}
+
+/********************************************************************
+ *
+ *  UIThemeSetFrameHot
+ *
+ *Set button of the MDI child window that is under cursor.
+ *
+ *[in] HWND hWnd    MDI child window handle.
+ *[in] int nButton  HTMINBUTTON, HTMAXBUTTON, HTCLOSE. Other value removes hot state.
+ ********************************************************************/
+void UIThemeSetFrameHot(HWND hWnd, int nButton)
+{
+  HWND hWndOld=hWndUIThemeHot;
+
+  if (nButton != HTMINBUTTON && nButton != HTMAXBUTTON && nButton != HTCLOSE)
+  {
+    nButton=HTNOWHERE;
+    hWnd=NULL;
+  }
+  if (hWndUIThemeHot != hWnd || nUIThemeHot != nButton)
+  {
+    hWndUIThemeHot=hWnd;
+    nUIThemeHot=nButton;
+    if (hWndOld && hWndOld != hWnd && IsWindow(hWndOld))
+      UIThemeDrawFrameWindow(hWndOld);
+    if (hWnd)
+      UIThemeDrawFrameWindow(hWnd);
+  }
+}
+
+/********************************************************************
+ *
+ *  UIThemeFrameMessages
+ *
+ *Draw MDI child window with colors of the current theme.
+ *
+ *[in] HWND hWnd          MDI child window handle.
+ *[in] UINT uMsg          Message.
+ *[in] WPARAM wParam      First message parameter.
+ *[in] LPARAM lParam      Second message parameter.
+ *[out] LRESULT *lResult  Message result.
+ *
+ *Returns: TRUE   message is processed.
+ *         FALSE  message is not processed.
+ ********************************************************************/
+BOOL UIThemeFrameMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT *lResult)
+{
+  if (!UIThemeIsDrawn())
+    return FALSE;
+
+  if (uMsg == WM_NCPAINT || uMsg == WM_NCUAHDRAWCAPTION || uMsg == WM_NCUAHDRAWFRAME)
+  {
+    UIThemeDrawFrameWindow(hWnd);
+    *lResult=0;
+    return TRUE;
+  }
+  else if (uMsg == WM_NCACTIVATE)
+  {
+    //With -1 system changes state of the window, but doesn't draw it
+    *lResult=DefMDIChildProcW(hWnd, uMsg, wParam, -1);
+    UIThemeDrawFrameWindow(hWnd);
+    return TRUE;
+  }
+  else if (uMsg == WM_NCMOUSEMOVE)
+  {
+    TRACKMOUSEEVENT tme;
+
+    UIThemeSetFrameHot(hWnd, (int)wParam);
+    if (hWndUIThemeHot)
+    {
+      tme.cbSize=sizeof(TRACKMOUSEEVENT);
+      tme.dwFlags=TME_LEAVE|TME_NONCLIENT_UI;
+      tme.hwndTrack=hWnd;
+      tme.dwHoverTime=0;
+      TrackMouseEvent(&tme);
+    }
+    *lResult=0;
+    return TRUE;
+  }
+  else if (uMsg == WM_NCMOUSELEAVE_UI)
+  {
+    UIThemeSetFrameHot(NULL, HTNOWHERE);
+  }
+  else if (uMsg == WM_NCLBUTTONDOWN && (wParam == HTMINBUTTON || wParam == HTMAXBUTTON || wParam == HTCLOSE))
+  {
+    MSG msg;
+    POINT pt;
+    WPARAM wCommand;
+    BOOL bClick=FALSE;
+
+    //System draws buttons while mouse is pressed, so track mouse here
+    UIThemeSetFrameHot(hWnd, (int)wParam);
+    SetCapture(hWnd);
+
+    while (GetCapture() == hWnd)
+    {
+      if (GetMessageW(&msg, NULL, 0, 0) <= 0)
+      {
+        PostQuitMessage((int)msg.wParam);
+        break;
+      }
+      if (msg.message == WM_MOUSEMOVE || msg.message == WM_LBUTTONUP)
+      {
+        GetCursorPos(&pt);
+        bClick=((WPARAM)SendMessage(hWnd, WM_NCHITTEST, 0, MAKELPARAM(pt.x, pt.y)) == wParam);
+        UIThemeSetFrameHot(hWnd, bClick?(int)wParam:HTNOWHERE);
+        if (msg.message == WM_LBUTTONUP)
+          break;
+        bClick=FALSE;
+      }
+      else
+      {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+      }
+    }
+    if (GetCapture() == hWnd)
+      ReleaseCapture();
+    UIThemeSetFrameHot(NULL, HTNOWHERE);
+
+    if (bClick)
+    {
+      if (wParam == HTCLOSE)
+        wCommand=SC_CLOSE;
+      else if (wParam == HTMINBUTTON)
+        wCommand=IsIconic(hWnd)?SC_RESTORE:SC_MINIMIZE;
+      else
+        wCommand=IsZoomed(hWnd)?SC_RESTORE:SC_MAXIMIZE;
+      SendMessage(hWnd, WM_SYSCOMMAND, wCommand, MAKELPARAM(pt.x, pt.y));
+    }
+    *lResult=0;
+    return TRUE;
+  }
+  else if (uMsg == WM_SETTEXT || uMsg == WM_SETICON || uMsg == WM_SYSCOMMAND || uMsg == WM_NCLBUTTONDOWN)
+  {
+    //System draws caption in these messages
+    *lResult=DefMDIChildProcW(hWnd, uMsg, wParam, lParam);
+    if (IsWindow(hWnd) && IsWindowVisible(hWnd))
+      UIThemeDrawFrameWindow(hWnd);
+    return TRUE;
+  }
+  return FALSE;
 }
 
 /********************************************************************

@@ -1727,6 +1727,8 @@ LRESULT CALLBACK MainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
         lpOldMdiClientProc=(WNDPROC)GetWindowLongPtrWide(hMdiClient, GWLP_WNDPROC);
         SetWindowLongPtrWide(hMdiClient, GWLP_WNDPROC, (UINT_PTR)NewMdiClientProc);
+        if (UIThemeGetCurrent())
+          UIThemeSetScroll(hMdiClient);
 
         InsertMenuWide(hMainMenu, IDM_WINDOW_FRAMECLOSE, MF_BYCOMMAND|MF_SEPARATOR, 0, NULL);
         DeleteMenu(hMainMenu, IDM_WINDOW_MDILIST, MF_BYCOMMAND);
@@ -3992,6 +3994,11 @@ LRESULT CALLBACK MainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         {
           for (lpFrame=hFramesStack.first; lpFrame; lpFrame=lpFrame->next)
             SetFrameScrollTheme(lpFrame);
+        }
+        if (hMdiClient)
+        {
+          UIThemeSetScroll(hMdiClient);
+          RedrawWindow(hMdiClient, NULL, NULL, RDW_FRAME|RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
         }
         return 0;
       }
@@ -6844,6 +6851,8 @@ LRESULT CALLBACK FrameProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     if (EditParentMessages(hWnd, uMsg, wParam, lParam, &lResult))
       return lResult;
+    if (UIThemeFrameMessages(hWnd, uMsg, wParam, lParam, &lResult))
+      return lResult;
   }
 
   if (bOldWindows)
@@ -7185,6 +7194,25 @@ LRESULT CALLBACK NewMdiClientProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
   {
     DropFiles((HDROP)wParam);
     return TRUE;
+  }
+  else if (uMsg == WM_NCPAINT)
+  {
+    LRESULT lResult;
+
+    lResult=CallWindowProcWide(lpOldMdiClientProc, hWnd, uMsg, wParam, lParam);
+    UIThemeDrawEdge(hWnd);
+    return lResult;
+  }
+  else if (uMsg == WM_ERASEBKGND)
+  {
+    if (UIThemeIsDrawn())
+    {
+      RECT rcClient;
+
+      GetClientRect(hWnd, &rcClient);
+      UIThemeFillRect((HDC)wParam, 0, 0, rcClient.right, rcClient.bottom, UITC_WINDOW);
+      return TRUE;
+    }
   }
   else if (uMsg == WM_LBUTTONDBLCLK)
   {
