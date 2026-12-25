@@ -6383,6 +6383,7 @@ unsigned int CALLBACK PrintPageSetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam,
     bd.dwFlags=BIF_DOWNARROW|BIF_ENABLEFOCUS;
     SetButtonDraw(hWndFooterHelp, &bd);
 
+    UIThemeSetDialog(hDlg);
     NotifyInitDialogEnd(IDT_PAGESETUP, hDlg, lParam);
   }
   else if (uMsg == WM_COMMAND)
