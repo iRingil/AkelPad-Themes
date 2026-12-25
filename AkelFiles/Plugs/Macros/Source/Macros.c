@@ -1137,13 +1137,13 @@ BOOL CALLBACK ViewDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
       int nWidth;
 
-      nWidth=(int)SendMessage(hWndKeyactList, LVM_GETCOLUMNWIDTH, LVI_VIEW_ACT, 0);
+      nWidth=(int)SendMessage(hWndKeyactList, LVM_GETCOLUMNWIDTH, LVI_VIEW_KEY, 0);
       if (nViewColumnWidth1 != nWidth)
       {
         nViewColumnWidth1=nWidth;
         dwSaveFlags|=OF_VIEWRECT;
       }
-      nWidth=(int)SendMessage(hWndKeyactList, LVM_GETCOLUMNWIDTH, LVI_VIEW_KEY, 0);
+      nWidth=(int)SendMessage(hWndKeyactList, LVM_GETCOLUMNWIDTH, LVI_VIEW_ACT, 0);
       if (nViewColumnWidth2 != nWidth)
       {
         nViewColumnWidth2=nWidth;
