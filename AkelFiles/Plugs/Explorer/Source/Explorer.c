@@ -185,6 +185,7 @@ int CALLBACK BrowseCallbackProc(HWND hWnd, UINT uMsg, LPARAM lParam, LPARAM lpDa
 BOOL CALLBACK InputBoxProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK NewMainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 void SetTreeColors(HWND hWnd, AECOLORS *aec);
+void SetDockTheme(HWND hDlg);
 void ClearTreeView(HWND hWndTreeView, BOOL bRedraw);
 void PopulateTree(HWND hWnd, int nRootSpecial, const wchar_t *wpRootDirectory);
 void FillTreeView(HWND hWnd, LPSHELLFOLDER psfRoot, LPITEMIDLIST pidlRoot, HTREEITEM hParent);
@@ -548,6 +549,8 @@ BOOL CALLBACK DockDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       bd.dwFlags=BIF_DOWNARROW|BIF_ENABLEFOCUS;
       SendMessage(hMainWnd, AKD_SETBUTTONDRAW, (WPARAM)hWndFilterItem, (LPARAM)&bd);
     }
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
 
     //Fill combobox
     FilterComboboxFill(hWndFilterCombo);
@@ -1336,6 +1339,8 @@ BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       SendMessage(hWndProgramColor, BM_SETCHECK, BST_CHECKED, 0);
 
     SendMessage(hDlg, WM_COMMAND, IDC_SETUP_ROOTMYCOMPUTER, 0);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -1472,6 +1477,8 @@ BOOL CALLBACK InputBoxProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       SetDlgItemTextWide(hDlg, IDC_INPUTBOX_LABEL, GetLangStringW(wLangModule, STRID_CREATEDIR));
     else if (lParam == AKDLL_CREATEFILE)
       SetDlgItemTextWide(hDlg, IDC_INPUTBOX_LABEL, GetLangStringW(wLangModule, STRID_CREATEFILE));
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -1522,6 +1529,11 @@ LRESULT CALLBACK NewMainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         SetTreeColors(hWndBrowseTree, (AECOLORS *)fi->dwData);
       }
     }
+  }
+  else if (uMsg == AKDN_UITHEME)
+  {
+    if (hWndDockDlg)
+      SetDockTheme(hWndDockDlg);
   }
   else if (uMsg == AKDN_OPENDOCUMENT_START)
   {
@@ -1617,8 +1629,23 @@ void SetTreeColors(HWND hWnd, AECOLORS *aec)
       crText=aec->crBasicText;
     }
   }
+  else
+  {
+    //Old AkelPad version returns zero (UITT_STANDARD)
+    if (SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
+    {
+      crBk=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_WINDOW, 0);
+      crText=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_WINDOWTEXT, 0);
+    }
+  }
   SendMessage(hWnd, TVM_SETBKCOLOR, 0, (LPARAM)crBk);
   SendMessage(hWnd, TVM_SETTEXTCOLOR, 0, (LPARAM)crText);
+}
+
+void SetDockTheme(HWND hDlg)
+{
+  SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
+  SetTreeColors(hWndBrowseTree, NULL);
 }
 
 void ClearTreeView(HWND hWndTreeView, BOOL bRedraw)
