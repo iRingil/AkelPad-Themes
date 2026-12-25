@@ -9,6 +9,10 @@ Added: manual parameter "ScrollPastEOF" - vertical scroll beyond last line. As a
        of the editing area height. For example, 100.
 Added: option "Find" without message.
 Added: manual parameter "VersionCheck" - possibility to turn off language module version check.
+Added: window themes "Deep dark", "Dark gray" and "Light gray" in "Colors" dialog. Colors are
+       applied to the whole program and to the plugins that support it. Themes saved by user
+       are also applied to the whole program (Windows 10 1903 and higher).
+Added: AKD_GETUITHEME, AKD_GETUICOLOR, AKD_SETUIDIALOG and AKDN_UITHEME messages for plugins.
 
 Fixed: text replace in vertical selection with wrap.
 Fixed: clipboard data may not be transferred to third-party applications.
