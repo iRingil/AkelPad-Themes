@@ -249,6 +249,8 @@ BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       else //EX_ESCCLOSETAB_ONETABEXIT
         SendMessage(hWndEscCloseOneTabExit, BM_SETCHECK, BST_CHECKED, 0);
     }
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {
