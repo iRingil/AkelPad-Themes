@@ -3976,7 +3976,9 @@ LRESULT CALLBACK MainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
       {
         FRAMEDATA *lpFrame;
 
-        InvalidateRect(hStatus, NULL, TRUE);
+        //Status bar isn't created yet when theme is set at startup
+        if (hStatus)
+          InvalidateRect(hStatus, NULL, TRUE);
         if (hTab)
         {
           InvalidateRect(hTab, NULL, TRUE);
