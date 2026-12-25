@@ -24,6 +24,17 @@ LineBoard::Settings
 Settings dialog.
 
 
+*** Settings ***
+
+Panel colors:
+Window theme - colors of the window theme selected in "Colors" dialog of the program.
+Coder theme  - colors of the active Coder plugin theme. If Coder::HighLight isn't running,
+               then colors of the window theme are used. Default.
+Own colors   - colors selected in the settings of this plugin.
+
+If "Standard" window theme is selected, then own colors are used instead of window theme colors.
+
+
 *** External call ***
 
 Call("LineBoard::Main", 1)
