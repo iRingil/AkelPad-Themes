@@ -11,6 +11,7 @@
  * UIThemeSubclass, UIThemeCallProc, UIThemeIsControl            *
  * UIThemeDrawFrame, UIThemeDrawGrip, UIThemeDialogProc          *
  * UIThemeEdgeProc, UIThemeButtonProc, UIThemeComboProc          *
+ * UIThemeHeaderProc, UIThemeTabProc, UIThemeHotkeyProc          *
  * UIThemeStaticProc, UIThemeEnumControlsProc, UIThemeSetDialog  *
  *****************************************************************/
 
@@ -93,6 +94,9 @@ LRESULT CALLBACK UIThemeEdgeProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPa
 LRESULT CALLBACK UIThemeButtonProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK UIThemeComboProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK UIThemeStaticProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+LRESULT CALLBACK UIThemeHeaderProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+LRESULT CALLBACK UIThemeTabProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+LRESULT CALLBACK UIThemeHotkeyProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 BOOL CALLBACK UIThemeEnumControlsProc(HWND hWnd, LPARAM lParam);
 void UIThemeSetDialog(HWND hDlg);
 
@@ -1593,6 +1597,182 @@ LRESULT CALLBACK UIThemeStaticProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
 
 /********************************************************************
  *
+ *  UIThemeHeaderProc
+ *
+ *List header procedure.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeHeaderProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  if (!UIThemeIsDrawn())
+    return UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+
+  if (uMsg == WM_ERASEBKGND)
+    return 1;
+  if (uMsg == WM_PAINT)
+  {
+    PAINTSTRUCT ps;
+    HDITEMW hdi;
+    HDC hDC;
+    HBITMAP hBitmap;
+    HBITMAP hBitmapOld;
+    HFONT hFont;
+    HFONT hFontOld=NULL;
+    RECT rcClient;
+    RECT rcItem;
+    wchar_t wszText[MAX_PATH];
+    DWORD dwFormat;
+    int nCount;
+    int i;
+
+    if (BeginPaint(hWnd, &ps))
+    {
+      GetClientRect(hWnd, &rcClient);
+      hDC=CreateCompatibleDC(ps.hdc);
+      hBitmap=CreateCompatibleBitmap(ps.hdc, rcClient.right, rcClient.bottom);
+      hBitmapOld=(HBITMAP)SelectObject(hDC, hBitmap);
+      if (hFont=(HFONT)SendMessage(hWnd, WM_GETFONT, 0, 0))
+        hFontOld=(HFONT)SelectObject(hDC, hFont);
+      SetBkMode(hDC, TRANSPARENT);
+      SetTextColor(hDC, UIThemeGetColor(UITC_FACETEXT));
+      UIThemeFillRect(hDC, 0, 0, rcClient.right, rcClient.bottom, UITC_FACE);
+      UIThemeFillRect(hDC, 0, rcClient.bottom - 1, rcClient.right, rcClient.bottom, UITC_BORDER);
+
+      nCount=(int)SendMessage(hWnd, HDM_GETITEMCOUNT, 0, 0);
+
+      for (i=0; i < nCount; ++i)
+      {
+        if (!SendMessage(hWnd, HDM_GETITEMRECT, i, (LPARAM)&rcItem))
+          continue;
+        UIThemeFillRect(hDC, rcItem.right - 1, rcItem.top, rcItem.right, rcItem.bottom, UITC_BORDER);
+
+        wszText[0]=L'\0';
+        hdi.mask=HDI_TEXT|HDI_FORMAT;
+        hdi.pszText=wszText;
+        hdi.cchTextMax=MAX_PATH;
+        hdi.fmt=0;
+        SendMessage(hWnd, HDM_GETITEMW, i, (LPARAM)&hdi);
+        if ((hdi.fmt & HDF_JUSTIFYMASK) == HDF_CENTER)
+          dwFormat=DT_CENTER;
+        else if ((hdi.fmt & HDF_JUSTIFYMASK) == HDF_RIGHT)
+          dwFormat=DT_RIGHT;
+        else
+          dwFormat=DT_LEFT;
+        InflateRect(&rcItem, -6, 0);
+        DrawTextW(hDC, wszText, -1, &rcItem, dwFormat|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX|DT_END_ELLIPSIS);
+      }
+
+      BitBlt(ps.hdc, 0, 0, rcClient.right, rcClient.bottom, hDC, 0, 0, SRCCOPY);
+      if (hFontOld) SelectObject(hDC, hFontOld);
+      SelectObject(hDC, hBitmapOld);
+      DeleteObject(hBitmap);
+      DeleteDC(hDC);
+      EndPaint(hWnd, &ps);
+    }
+    return 0;
+  }
+  return UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+}
+
+/********************************************************************
+ *
+ *  UIThemeTabProc
+ *
+ *Tab control procedure.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeTabProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  LRESULT lResult;
+
+  if (UIThemeTabMessages(hWnd, uMsg, wParam, lParam, &lResult))
+    return lResult;
+
+  return UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+}
+
+/********************************************************************
+ *
+ *  UIThemeHotkeyProc
+ *
+ *Hotkey control procedure.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeHotkeyProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  LRESULT lResult;
+
+  if (!UIThemeIsDrawn())
+    return UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+
+  if (uMsg == WM_PAINT)
+  {
+    RECT rcClient;
+    HDC hDC;
+    HBRUSH hBrush;
+    HBRUSH hBrushOld;
+    COLORREF crText=UIThemeGetColor(UITC_WINDOWTEXT);
+    COLORREF crBk=UIThemeGetColor(UITC_WINDOW);
+
+    //Control has no messages to change colors, so replace colors in the drawn picture:
+    //white is replaced with crBk and black is replaced with crText.
+    InvalidateRect(hWnd, NULL, TRUE);
+    HideCaret(hWnd);
+    lResult=UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+
+    if (hDC=GetDC(hWnd))
+    {
+      GetClientRect(hWnd, &rcClient);
+
+      if (hBrush=CreateSolidBrush(crBk ^ crText))
+      {
+        hBrushOld=(HBRUSH)SelectObject(hDC, hBrush);
+        PatBlt(hDC, 0, 0, rcClient.right, rcClient.bottom, 0x00A000C9 /*DPa*/);
+        SelectObject(hDC, hBrushOld);
+        DeleteObject(hBrush);
+      }
+      if (hBrush=CreateSolidBrush(crText))
+      {
+        hBrushOld=(HBRUSH)SelectObject(hDC, hBrush);
+        PatBlt(hDC, 0, 0, rcClient.right, rcClient.bottom, PATINVERT);
+        SelectObject(hDC, hBrushOld);
+        DeleteObject(hBrush);
+      }
+      ReleaseDC(hWnd, hDC);
+    }
+    ShowCaret(hWnd);
+    return lResult;
+  }
+
+  lResult=UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+
+  if (uMsg == WM_NCPAINT)
+    UIThemeDrawEdge(hWnd);
+  else if (uMsg == WM_KEYDOWN || uMsg == WM_SYSKEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYUP || uMsg == WM_CHAR || uMsg == WM_SETFOCUS || uMsg == WM_KILLFOCUS || uMsg == WM_ENABLE || uMsg == HKM_SETHOTKEY)
+    InvalidateRect(hWnd, NULL, TRUE);
+  return lResult;
+}
+
+/********************************************************************
+ *
  *  UIThemeEnumControlsProc
  *
  *Set colors of the dialog control. Callback for EnumChildWindows.
@@ -1629,6 +1809,30 @@ BOOL CALLBACK UIThemeEnumControlsProc(HWND hWnd, LPARAM lParam)
   else if (!xstrcmpiW(wszClass, L"Static"))
   {
     UIThemeSubclass(hWnd, UIThemeStaticProc);
+  }
+  else if (!xstrcmpiW(wszClass, L"SysListView32"))
+  {
+    UIThemeSetScroll(hWnd);
+    SendMessage(hWnd, LVM_SETBKCOLOR, 0, UIThemeGetColor(UITC_WINDOW));
+    SendMessage(hWnd, LVM_SETTEXTBKCOLOR, 0, UIThemeGetColor(UITC_WINDOW));
+    SendMessage(hWnd, LVM_SETTEXTCOLOR, 0, UIThemeGetColor(UITC_WINDOWTEXT));
+
+    //Color of the grid lines can't be changed
+    if (UIThemeIsDrawn())
+      SendMessage(hWnd, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_GRIDLINES, 0);
+    UIThemeSubclass(hWnd, UIThemeEdgeProc);
+  }
+  else if (!xstrcmpiW(wszClass, L"SysHeader32"))
+  {
+    UIThemeSubclass(hWnd, UIThemeHeaderProc);
+  }
+  else if (!xstrcmpiW(wszClass, L"SysTabControl32"))
+  {
+    UIThemeSubclass(hWnd, UIThemeTabProc);
+  }
+  else if (!xstrcmpiW(wszClass, L"msctls_hotkey32"))
+  {
+    UIThemeSubclass(hWnd, UIThemeHotkeyProc);
   }
   else if (!xstrcmpiW(wszClass, L"msctls_updown32"))
   {
