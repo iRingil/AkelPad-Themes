@@ -1606,7 +1606,7 @@ LRESULT CALLBACK UIThemeStaticProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
     InvalidateRect(hWnd, NULL, TRUE);
     return 0;
   }
-  return UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+  return UIThemeEdgeProc(hWnd, uMsg, wParam, lParam);
 }
 
 /********************************************************************
@@ -1924,6 +1924,14 @@ BOOL CALLBACK UIThemeEnumControlsProc(HWND hWnd, LPARAM lParam)
     if (UIThemeIsDrawn())
       SendMessage(hWnd, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_GRIDLINES, 0);
     UIThemeSetListChecks(hWnd);
+    UIThemeSubclass(hWnd, UIThemeEdgeProc);
+  }
+  else if (!xstrcmpiW(wszClass, L"SysTreeView32"))
+  {
+    UIThemeSetScroll(hWnd);
+    SendMessage(hWnd, TVM_SETBKCOLOR, 0, UIThemeGetColor(UITC_WINDOW));
+    SendMessage(hWnd, TVM_SETTEXTCOLOR, 0, UIThemeGetColor(UITC_WINDOWTEXT));
+    SendMessage(hWnd, TVM_SETLINECOLOR, 0, UIThemeGetColor(UITC_GRAYTEXT));
     UIThemeSubclass(hWnd, UIThemeEdgeProc);
   }
   else if (!xstrcmpiW(wszClass, L"SysHeader32"))
