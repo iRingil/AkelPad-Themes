@@ -7917,6 +7917,7 @@ LRESULT CALLBACK NewButtonDrawProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
           {
             int x=(rcButton.right - rcButton.left) / 2 - lpButtonDrawItem->bd.nImageWidth / 2 + (bMousePush?1:0);
             int y=(rcButton.bottom - rcButton.top) / 2 - lpButtonDrawItem->bd.nImageHeight / 2 + (bMousePush?1:0);
+            HBRUSH hBrush=NULL;
             DWORD dwFlags=0;
 
             if (lpButtonDrawItem->bd.dwFlags & BIF_BITMAP)
@@ -7924,8 +7925,15 @@ LRESULT CALLBACK NewButtonDrawProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
             else if (lpButtonDrawItem->bd.dwFlags & BIF_ICON)
               dwFlags|=DST_ICON;
             if (!IsWindowEnabled(hWnd))
-              dwFlags|=DSS_DISABLED;
-            DrawStateA(hDC, NULL, (DRAWSTATEPROC)NULL, (LPARAM)lpButtonDrawItem->bd.hImage, (WPARAM)NULL, x, y, 0, 0, dwFlags);
+            {
+              //Disabled image has white shadow, so draw it with one color
+              if (bTheme && (hBrush=CreateSolidBrush(UIThemeGetColor(UITC_GRAYTEXT))))
+                dwFlags|=DSS_MONO;
+              else
+                dwFlags|=DSS_DISABLED;
+            }
+            DrawStateA(hDC, hBrush, (DRAWSTATEPROC)NULL, (LPARAM)lpButtonDrawItem->bd.hImage, (WPARAM)NULL, x, y, 0, 0, dwFlags);
+            if (hBrush) DeleteObject(hBrush);
           }
         }
         else if ((lpButtonDrawItem->bd.dwFlags & BIF_CROSS) ||
