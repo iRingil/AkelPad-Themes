@@ -118,6 +118,7 @@
 //Functions prototypes
 void CreateDock(HWND *hWndDock, DOCK **dkDock, BOOL bShow);
 void DestroyDock(HWND hWndDock, DWORD dwType);
+void SetDockTheme(HWND hDlg);
 BOOL CALLBACK DockDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK NewMainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
@@ -387,6 +388,29 @@ void DestroyDock(HWND hWndDock, DWORD dwType)
   SendMessage(hWndDock, WM_COMMAND, IDCANCEL, dwType);
 }
 
+void SetDockTheme(HWND hDlg)
+{
+  AECOLORS aec;
+
+  SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
+
+  //Old AkelPad version returns zero (UITT_STANDARD)
+  aec.dwFlags=AECLR_CARET|AECLR_BASICTEXT|AECLR_BASICBK|AECLR_SELTEXT|AECLR_SELBK|AECLR_ACTIVELINETEXT|AECLR_ACTIVELINEBK;
+  if (SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
+  {
+    aec.crCaret=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_WINDOWTEXT, 0);
+    aec.crBasicText=aec.crCaret;
+    aec.crBasicBk=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_WINDOW, 0);
+    aec.crSelText=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_SELECTIONTEXT, 0);
+    aec.crSelBk=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_SELECTION, 0);
+    aec.crActiveLineText=aec.crBasicText;
+    aec.crActiveLineBk=aec.crBasicBk;
+  }
+  else aec.dwFlags|=AECLR_DEFAULT;
+
+  SendDlgItemMessage(hDlg, IDC_HEXVIEW, AEM_SETCOLORS, 0, (LPARAM)&aec);
+}
+
 BOOL CALLBACK DockDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
   static HWND hWndHexView;
@@ -423,6 +447,8 @@ BOOL CALLBACK DockDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       SetWindowTextWide(hWndTitleText, wszPluginName);
       SendMessage(hMainWnd, AKD_SETBUTTONDRAW, (WPARAM)hWndTitleClose, (LPARAM)&bd);
     }
+    SetDockTheme(hDlg);
+
     if (!bOnMainStart) PostMessage(hDlg, AKDLL_GETHEX, 0, 0);
   }
   else if (uMsg == AKDLL_GETHEX)
@@ -619,6 +645,8 @@ BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       SendMessage(hWndRadixHex, BM_SETCHECK, BST_CHECKED, 0);
 
     if (bOnlyConverted) SendMessage(hWndOnlyConverted, BM_SETCHECK, BST_CHECKED, 0);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -699,6 +727,11 @@ LRESULT CALLBACK NewMainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
            uMsg == AKDN_FRAME_ACTIVATE)
   {
     SendMessage(hWndDockDlg, AKDLL_GETHEX, 0, 0);
+  }
+  else if (uMsg == AKDN_UITHEME)
+  {
+    if (hWndDockDlg)
+      SetDockTheme(hWndDockDlg);
   }
   else if (uMsg == AKDN_DOCK_RESIZE)
   {
