@@ -80,6 +80,10 @@
 //Toolbar custom draw uses colors of the NMTBCUSTOMDRAW structure (Vista+)
 #define TBCDRF_USECDCOLORS_UI 0x00800000
 
+//Sort marks of the header (XP+)
+#define HDF_SORTUP_UI       0x0400
+#define HDF_SORTDOWN_UI     0x0200
+
 //Column of the list with other background (XP+)
 #define LVM_SETSELECTEDCOLUMN_UI (LVM_FIRST + 140)
 #define LVM_GETSELECTEDCOLUMN_UI (LVM_FIRST + 174)
@@ -2355,11 +2359,17 @@ LRESULT CALLBACK UIThemeHeaderProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
     HBITMAP hBitmapOld;
     HFONT hFont;
     HFONT hFontOld=NULL;
+    HPEN hPen;
+    HPEN hPenOld;
     RECT rcClient;
     RECT rcItem;
     wchar_t wszText[MAX_PATH];
     DWORD dwFormat;
+    int nArrow=GetSystemMetrics(SM_CXVSCROLL);
+    int nSize=nArrow / 5;
     int nCount;
+    int x;
+    int y;
     int i;
 
     if (BeginPaint(hWnd, &ps))
@@ -2397,6 +2407,31 @@ LRESULT CALLBACK UIThemeHeaderProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
           dwFormat=DT_LEFT;
         InflateRect(&rcItem, -6, 0);
         DrawTextW(hDC, wszText, -1, &rcItem, dwFormat|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX|DT_END_ELLIPSIS);
+
+        //Sort mark at the top of the column, as system does
+        if (hdi.fmt & (HDF_SORTUP_UI|HDF_SORTDOWN_UI))
+        {
+          if (hPen=CreatePen(PS_SOLID, max(1, nArrow / 12), UIThemeGetColor(UITC_FACETEXT)))
+          {
+            hPenOld=(HPEN)SelectObject(hDC, hPen);
+            x=(rcItem.left + rcItem.right) / 2;
+            y=rcItem.top + 1;
+            if (hdi.fmt & HDF_SORTUP_UI)
+            {
+              MoveToEx(hDC, x - nSize, y + nSize, NULL);
+              LineTo(hDC, x, y);
+              LineTo(hDC, x + nSize + 1, y + nSize + 1);
+            }
+            else
+            {
+              MoveToEx(hDC, x - nSize, y, NULL);
+              LineTo(hDC, x, y + nSize);
+              LineTo(hDC, x + nSize + 1, y - 1);
+            }
+            SelectObject(hDC, hPenOld);
+            DeleteObject(hPen);
+          }
+        }
       }
 
       BitBlt(ps.hdc, 0, 0, rcClient.right, rcClient.bottom, hDC, 0, 0, SRCCOPY);
