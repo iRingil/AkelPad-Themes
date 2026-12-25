@@ -170,6 +170,7 @@ typedef struct {
 //Functions prototypes
 LRESULT CALLBACK NewMainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK SaveFileProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+void SetComboboxHeight(HWND hWndCombo, HWND hWndControl);
 BOOL CALLBACK SettingsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 int CALLBACK BrowseCallbackProc(HWND hWnd, UINT uMsg, LPARAM lParam, LPARAM lpData);
 BOOL CALLBACK RecoverDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
@@ -603,6 +604,20 @@ LRESULT CALLBACK SaveFileProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam
   return CallWindowProcWide(lpOldSaveFileProc, hWnd, uMsg, wParam, lParam);
 }
 
+void SetComboboxHeight(HWND hWndCombo, HWND hWndControl)
+{
+  RECT rcCombo;
+  RECT rcControl;
+  int nHeight;
+
+  //Height of the combobox depends on font only, so make it the same as height of the nearest control
+  GetWindowRect(hWndCombo, &rcCombo);
+  GetWindowRect(hWndControl, &rcControl);
+  nHeight=(int)SendMessage(hWndCombo, CB_GETITEMHEIGHT, (WPARAM)-1, 0);
+  nHeight+=(rcControl.bottom - rcControl.top) - (rcCombo.bottom - rcCombo.top);
+  SendMessage(hWndCombo, CB_SETITEMHEIGHT, (WPARAM)-1, nHeight);
+}
+
 BOOL CALLBACK SettingsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
   static HICON hPluginIcon;
@@ -694,6 +709,7 @@ BOOL CALLBACK SettingsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam
     ComboBox_AddStringWide(hWndSaveIntervalType, GetLangStringW(wLangModule, STRID_MIN));
     ComboBox_AddStringWide(hWndSaveIntervalType, GetLangStringW(wLangModule, STRID_SEC));
     SendMessage(hWndSaveIntervalType, CB_SETCURSEL, (WPARAM)dwSaveIntervalType, 0);
+    SetComboboxHeight(hWndSaveIntervalType, hWndSaveInterval);
 
     dwSaveMethodDlg=dwSaveMethod;
     if (dwSaveMethodDlg & SMET_SIMPLE) SendMessage(hWndSaveSimpleCheck, BM_SETCHECK, BST_CHECKED, 0);
