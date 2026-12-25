@@ -28,11 +28,17 @@
 #define ICONMENU_SETMENU_INSERT    0x4
 #define ICONMENU_SETMENU_MODIFY    0x8
 
+//IconMenu_AdjustIcon brightness
+#define IMB_DARKTHEME -1  //Lighten only dark pixels, that are invisible on dark background.
+
 #ifndef SPI_GETKEYBOARDCUES
   #define SPI_GETKEYBOARDCUES 0x100A
 #endif
 #ifndef DSS_HIDEPREFIX
   #define DSS_HIDEPREFIX 0x0200
+#endif
+#ifndef MIM_BACKGROUND
+  #define MIM_BACKGROUND 0x00000002
 #endif
 #ifndef WM_THEMECHANGED
   #define WM_THEMECHANGED 0x031A
@@ -50,7 +56,20 @@ DECLARE_HANDLE (HICONSUBMENU);
   typedef HRESULT (WINAPI *CLOSETHEMEDATA)(HTHEME IconMenu_hUxTheme);
   typedef HRESULT (WINAPI *GETTHEMEPARTSIZE)(HTHEME IconMenu_hUxTheme, HDC hdc, int iPartId, int iStateId, const RECT *pRect, int eSize, SIZE *psz);
   typedef HRESULT (WINAPI *DRAWTHEMEBACKGROUND)(HTHEME IconMenu_hUxTheme, HDC hdc, int iPartId, int iStateId, const RECT *pRect, const RECT *pClipRect);
+  typedef HRESULT (WINAPI *GETTHEMECOLOR)(HTHEME IconMenu_hUxTheme, int iPartId, int iStateId, int iPropId, COLORREF *pColor);
 #endif
+
+typedef struct {
+  DWORD cbSize;
+  DWORD fMask;
+  DWORD dwStyle;
+  UINT cyMax;
+  HBRUSH hbrBack;
+  DWORD dwContextHelpID;
+  UINT_PTR dwMenuData;
+} ICONMENUINFO;
+
+typedef BOOL (WINAPI *SETMENUINFO)(HMENU hMenu, const ICONMENUINFO *lpmi);
 
 typedef struct _ICONMENUITEM {
   struct _ICONMENUITEM *next;
@@ -104,6 +123,8 @@ typedef struct {
 //Internal functions prototypes
 void IconMenu_Initialize(HWND hWnd);
 void IconMenu_OpenTheme(HWND hWnd);
+void IconMenu_CloseTheme();
+void IconMenu_SetBackground(HMENU hMenu);
 void IconMenu_Uninitialize();
 HFONT IconMenu_GetMenuFont();
 ICONMENUSUBMENU* IconMenu_GetMenuByHandle(HICONMENU hIconMenu, HMENU hMenu);
@@ -114,6 +135,7 @@ void IconMenu_GetSubMenuSize(ICONMENUSUBMENU *lpSubMenu);
 void IconMenu_RoundRect(HDC hDC, RECT *rcRect, COLORREF crEdge, COLORREF crBk);
 HICON IconMenu_MixIcons(HDC hDC, HICON hIconInput, HICON hIconOverlay, BOOL bWhiteInOverlayAsMaskInInput);
 HICON IconMenu_AdjustIcon(HDC hDC, HICON hIcon, BOOL bGrayscale, int nBrightnessPercent, int nContrastPercent);
+COLORREF IconMenu_Lighten(COLORREF crColor);
 COLORREF IconMenu_Grayscale(COLORREF crColor);
 COLORREF IconMenu_Brightness(COLORREF crColor, int nPercent);
 COLORREF IconMenu_Contrast(COLORREF crColor, int nPercent);
@@ -135,6 +157,7 @@ LRESULT IconMenu_Messages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 extern BOOL IconMenu_bInitialized;
 extern BOOL IconMenu_bOldWindows;
 extern BOOL IconMenu_bIsThemed;
+extern BOOL IconMenu_bDarkTheme;
 extern BOOL IconMenu_bMouseMenu;
 extern ICONMENUSTACK IconMenu_hStackMenuHandles;
 
@@ -153,6 +176,7 @@ BOOL IconMenu_bOldWindows=-1;
 BOOL IconMenu_bMouseMenu=FALSE;
 ICONMENUSTACK IconMenu_hStackMenuHandles={0};
 BOOL IconMenu_bIsThemed=FALSE;
+BOOL IconMenu_bDarkTheme=FALSE;
 HMODULE IconMenu_hUxModule=NULL;
 HTHEME IconMenu_hUxTheme=NULL;
 ISAPPTHEMED IconMenu_IsAppThemed=NULL;
@@ -160,6 +184,9 @@ OPENTHEMEDATA IconMenu_OpenThemeData=NULL;
 CLOSETHEMEDATA IconMenu_CloseThemeData=NULL;
 GETTHEMEPARTSIZE IconMenu_GetThemePartSize=NULL;
 DRAWTHEMEBACKGROUND IconMenu_DrawThemeBackground=NULL;
+GETTHEMECOLOR IconMenu_GetThemeColor=NULL;
+SETMENUINFO IconMenu_SetMenuInfo=NULL;
+HBRUSH IconMenu_hDarkBrush=NULL;
 
 
 //// Internal functions
@@ -187,6 +214,11 @@ void IconMenu_Initialize(HWND hWnd)
           IconMenu_DrawThemeBackground=(DRAWTHEMEBACKGROUND)GetProcAddress(IconMenu_hUxModule, "DrawThemeBackground");
         if (!IconMenu_CloseThemeData)
           IconMenu_CloseThemeData=(CLOSETHEMEDATA)GetProcAddress(IconMenu_hUxModule, "CloseThemeData");
+        if (!IconMenu_GetThemeColor)
+          IconMenu_GetThemeColor=(GETTHEMECOLOR)GetProcAddress(IconMenu_hUxModule, "GetThemeColor");
+
+        if (!IconMenu_SetMenuInfo)
+          IconMenu_SetMenuInfo=(SETMENUINFO)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetMenuInfo");
 
         IconMenu_OpenTheme(hWnd);
       }
@@ -196,16 +228,91 @@ void IconMenu_Initialize(HWND hWnd)
 
 void IconMenu_OpenTheme(HWND hWnd)
 {
+  HDC hDC;
+  HDC hMemDC;
+  HBITMAP hMemBitmap;
+  HBITMAP hOldBitmap;
+  RECT rc={0, 0, 16, 16};
+  COLORREF crText;
+
   if (IconMenu_bInitialized == TRUE && IconMenu_IsAppThemed)
   {
-    if (IconMenu_hUxTheme)
+    IconMenu_CloseTheme();
+    IconMenu_bIsThemed=IconMenu_IsAppThemed();
+
+    //Program can switch popup menus to dark mode, but system colors stay light. Dark theme data returned only without window handle.
+    if (IconMenu_bIsThemed)
+      IconMenu_hUxTheme=IconMenu_OpenThemeData(NULL, L"MENU");
+    if (IconMenu_hUxTheme && IconMenu_GetThemeColor(IconMenu_hUxTheme, 14 /*MENU_POPUPITEM*/, 1 /*MPI_NORMAL*/, 3803 /*TMT_TEXTCOLOR*/, &crText) == S_OK)
+    {
+      if (GetRValue(IconMenu_Grayscale(crText)) >= 0x80 && GetRValue(IconMenu_Grayscale(GetSysColor(COLOR_MENUTEXT))) < 0x80)
+        IconMenu_bDarkTheme=TRUE;
+    }
+
+    if (IconMenu_bDarkTheme)
+    {
+      //Get background color of the standard dark menu
+      if (hDC=GetDC(NULL))
+      {
+        hMemDC=CreateCompatibleDC(hDC);
+        hMemBitmap=CreateCompatibleBitmap(hDC, rc.right, rc.bottom);
+        hOldBitmap=(HBITMAP)SelectObject(hMemDC, hMemBitmap);
+        IconMenu_DrawThemeBackground(IconMenu_hUxTheme, hMemDC, 9 /*MENU_POPUPBACKGROUND*/, 0, &rc, NULL);
+        IconMenu_DrawThemeBackground(IconMenu_hUxTheme, hMemDC, 14 /*MENU_POPUPITEM*/, 1 /*MPI_NORMAL*/, &rc, NULL);
+        IconMenu_hDarkBrush=CreateSolidBrush(GetPixel(hMemDC, rc.right / 2, rc.bottom / 2));
+        SelectObject(hMemDC, hOldBitmap);
+        DeleteObject(hMemBitmap);
+        DeleteDC(hMemDC);
+        ReleaseDC(NULL, hDC);
+      }
+      if (!IconMenu_hDarkBrush)
+        IconMenu_bDarkTheme=FALSE;
+    }
+
+    if (IconMenu_hUxTheme && !IconMenu_bDarkTheme)
     {
       IconMenu_CloseThemeData(IconMenu_hUxTheme);
-      IconMenu_hUxTheme=NULL;
-    }
-    IconMenu_bIsThemed=IconMenu_IsAppThemed();
-    if (IconMenu_bIsThemed)
       IconMenu_hUxTheme=IconMenu_OpenThemeData(hWnd, L"MENU");
+    }
+  }
+}
+
+void IconMenu_CloseTheme()
+{
+  if (IconMenu_hUxTheme)
+  {
+    IconMenu_CloseThemeData(IconMenu_hUxTheme);
+    IconMenu_hUxTheme=NULL;
+  }
+  if (IconMenu_hDarkBrush)
+  {
+    //Brush can be used in menus
+    ICONMENUHANDLE *lpMenuHandle;
+    ICONMENUSUBMENU *lpSubMenu;
+    HBRUSH hBrush=IconMenu_hDarkBrush;
+
+    IconMenu_hDarkBrush=NULL;
+    for (lpMenuHandle=IconMenu_hStackMenuHandles.first; lpMenuHandle; lpMenuHandle=lpMenuHandle->next)
+    {
+      for (lpSubMenu=lpMenuHandle->first; lpSubMenu; lpSubMenu=lpSubMenu->next)
+        IconMenu_SetBackground(lpSubMenu->hMenu);
+    }
+    DeleteObject(hBrush);
+  }
+  IconMenu_bDarkTheme=FALSE;
+}
+
+void IconMenu_SetBackground(HMENU hMenu)
+{
+  ICONMENUINFO mi;
+
+  if (IconMenu_SetMenuInfo)
+  {
+    xmemset(&mi, 0, sizeof(ICONMENUINFO));
+    mi.cbSize=sizeof(ICONMENUINFO);
+    mi.fMask=MIM_BACKGROUND;
+    mi.hbrBack=IconMenu_hDarkBrush;
+    IconMenu_SetMenuInfo(hMenu, &mi);
   }
 }
 
@@ -214,12 +321,7 @@ void IconMenu_Uninitialize()
   if (IconMenu_bInitialized == TRUE)
   {
     IconMenu_bInitialized=FALSE;
-
-    if (IconMenu_hUxTheme)
-    {
-      IconMenu_CloseThemeData(IconMenu_hUxTheme);
-      IconMenu_hUxTheme=NULL;
-    }
+    IconMenu_CloseTheme();
   }
 }
 
@@ -647,7 +749,10 @@ HICON IconMenu_AdjustIcon(HDC hDC, HICON hIcon, BOOL bGrayscale, int nBrightness
 
               //Change brightness and contrast of pixel
               if (bGrayscale) crColorPixel=IconMenu_Grayscale(crColorPixel);
-              crColorPixel=IconMenu_Brightness(crColorPixel, nBrightnessPercent);
+              if (nBrightnessPercent == IMB_DARKTHEME)
+                crColorPixel=IconMenu_Lighten(crColorPixel);
+              else
+                crColorPixel=IconMenu_Brightness(crColorPixel, nBrightnessPercent);
               crColorPixel=IconMenu_Contrast(crColorPixel, nContrastPercent);
 
               lpColorPixel[0]=GetBValue(crColorPixel);
@@ -680,6 +785,20 @@ HICON IconMenu_AdjustIcon(HDC hDC, HICON hIcon, BOOL bGrayscale, int nBrightness
   DeleteObject(iiInput.hbmColor);
   DeleteObject(iiInput.hbmMask);
   return hOutputIcon;
+}
+
+COLORREF IconMenu_Lighten(COLORREF crColor)
+{
+  int nGray=GetRValue(IconMenu_Grayscale(crColor));
+  int nAdd;
+
+  //Black becomes light gray, colors that are visible on dark background are not changed
+  if (nGray < 0x70)
+  {
+    nAdd=0xE0 - nGray * 2;
+    crColor=RGB(min(GetRValue(crColor) + nAdd, 255), min(GetGValue(crColor) + nAdd, 255), min(GetBValue(crColor) + nAdd, 255));
+  }
+  return crColor;
 }
 
 COLORREF IconMenu_Grayscale(COLORREF crColor)
@@ -1205,11 +1324,15 @@ LRESULT IconMenu_Messages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
               if (lpdis->itemState & ODS_SELECTED)
                 crBk=GetSysColor(COLOR_HIGHLIGHT);
             }
+            else if (IconMenu_bDarkTheme)
+            {
+              IconMenu_GetThemeColor(IconMenu_hUxTheme, 14 /*MENU_POPUPITEM*/, (lpdis->itemState & ODS_GRAYED)?3 /*MPI_DISABLED*/:1 /*MPI_NORMAL*/, 3803 /*TMT_TEXTCOLOR*/, &crText);
+            }
             SetTextColor(hMemDC, crText);
             SetBkColor(hMemDC, crBk);
 
             //Fill background
-            FillRect(hMemDC, &rcItem, GetSysColorBrush(COLOR_MENU));
+            FillRect(hMemDC, &rcItem, IconMenu_bDarkTheme?IconMenu_hDarkBrush:GetSysColorBrush(COLOR_MENU));
 
             if (lpdis->itemState & ODS_SELECTED)
             {
@@ -1231,7 +1354,7 @@ LRESULT IconMenu_Messages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
             //Draw text
             nModeBkOld=SetBkMode(hMemDC, TRANSPARENT);
             dwFlags=0;
-            if ((lpdis->itemState & ODS_GRAYED) && (IconMenu_hUxTheme || !(lpdis->itemState & ODS_SELECTED)))
+            if ((lpdis->itemState & ODS_GRAYED) && !IconMenu_bDarkTheme && (IconMenu_hUxTheme || !(lpdis->itemState & ODS_SELECTED)))
               dwFlags|=DSS_DISABLED;
             SystemParametersInfoA(SPI_GETKEYBOARDCUES, 0, &bShowPrefixAlways, 0);
             if (!bShowPrefixAlways && IconMenu_bMouseMenu)
@@ -1465,6 +1588,12 @@ LRESULT IconMenu_Messages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
           return 1;
         }
       }
+      return 0;
+    }
+    case WM_INITMENUPOPUP:
+    {
+      if (IconMenu_bDarkTheme && IconMenu_GetMenuByHandle(NULL, (HMENU)wParam))
+        IconMenu_SetBackground((HMENU)wParam);
       return 0;
     }
     case WM_THEMECHANGED:

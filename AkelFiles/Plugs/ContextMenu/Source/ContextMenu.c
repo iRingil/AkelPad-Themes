@@ -239,6 +239,11 @@
 #define SI_SAVECODEPAGES 6
 #define SI_INCLUDE       7
 
+//Theme of the loaded icon
+#define IT_NONE          0  //Icon isn't loaded.
+#define IT_LIGHT         1
+#define IT_DARK          2
+
 #define IMENU_EDIT     0x00000001
 #define IMENU_CHECKS   0x00000004
 
@@ -328,6 +333,7 @@ typedef struct _MENUITEM {
   wchar_t wszIconFile[MAX_PATH];
   int nFileIconIndex;
   int nImageListIconIndex;
+  int nIconTheme;                 //See IT_* defines.
 } MENUITEM;
 
 typedef struct {
@@ -489,9 +495,13 @@ typedef struct {
 LRESULT CALLBACK NewMainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK NewFrameProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK EditParentMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+COLORREF GetThemeColor(int nColor);
+void SetDialogTheme(HWND hDlg);
+HICON GetThemeIcon(HICON hIcon);
 LRESULT CALLBACK MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK NewEditDlgProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
+LRESULT DrawFavToolbar(NMTBCUSTOMDRAW *tbcd);
 LRESULT CALLBACK FavListDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK NewListBoxProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 BOOL CALLBACK FavEditDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
@@ -1229,6 +1239,11 @@ LRESULT CALLBACK NewMainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
       }
     }
   }
+  else if (uMsg == AKDN_UITHEME)
+  {
+    IconMenu_OpenTheme(hMainWnd);
+    if (hWndMainDlg) SetDialogTheme(hWndMainDlg);
+  }
   else if (uMsg == AKDN_MAIN_ONFINISH)
   {
     NewMainProcData->NextProc(hWnd, uMsg, wParam, lParam);
@@ -1299,6 +1314,50 @@ LRESULT CALLBACK EditParentMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM 
     }
   }
   return FALSE;
+}
+
+COLORREF GetThemeColor(int nColor)
+{
+  return (COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, nColor, 0);
+}
+
+void SetDialogTheme(HWND hDlg)
+{
+  AECOLORS aec;
+
+  SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
+
+  //Old AkelPad version returns zero (UITT_STANDARD)
+  aec.dwFlags=AECLR_CARET|AECLR_BASICTEXT|AECLR_BASICBK|AECLR_SELTEXT|AECLR_SELBK|AECLR_ACTIVELINETEXT|AECLR_ACTIVELINEBK;
+  if (SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
+  {
+    aec.crCaret=GetThemeColor(UITC_WINDOWTEXT);
+    aec.crBasicText=aec.crCaret;
+    aec.crBasicBk=GetThemeColor(UITC_WINDOW);
+    aec.crSelText=GetThemeColor(UITC_SELECTIONTEXT);
+    aec.crSelBk=GetThemeColor(UITC_SELECTION);
+    aec.crActiveLineText=aec.crBasicText;
+    aec.crActiveLineBk=aec.crBasicBk;
+  }
+  else aec.dwFlags|=AECLR_DEFAULT;
+
+  SendDlgItemMessage(hDlg, IDC_MENUTEXT, AEM_SETCOLORS, 0, (LPARAM)&aec);
+}
+
+//Make dark icon visible on dark background. Input icon is destroyed if new icon is created.
+HICON GetThemeIcon(HICON hIcon)
+{
+  HICON hAdjustIcon;
+
+  if (hIcon && IconMenu_bDarkTheme)
+  {
+    if (hAdjustIcon=IconMenu_AdjustIcon(NULL, hIcon, FALSE, IMB_DARKTHEME, 0))
+    {
+      DestroyIcon(hIcon);
+      hIcon=hAdjustIcon;
+    }
+  }
+  return hIcon;
 }
 
 LRESULT CALLBACK MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
@@ -1375,6 +1434,7 @@ LRESULT CALLBACK MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     OldEditDlgProc=(WNDPROC)GetWindowLongPtrWide(hWndText, GWLP_WNDPROC);
     SetWindowLongPtrWide(hWndText, GWLP_WNDPROC, (UINT_PTR)NewEditDlgProc);
+    SetDialogTheme(hDlg);
 
     SendMessage(hMainWnd, AKD_SETMODELESS, (WPARAM)hDlg, MLA_ADD);
 
@@ -1699,6 +1759,29 @@ LRESULT CALLBACK NewEditDlgProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPar
     return CallWindowProcW(OldEditDlgProc, hWnd, uMsg, wParam, lParam);
 }
 
+LRESULT DrawFavToolbar(NMTBCUSTOMDRAW *tbcd)
+{
+  HBRUSH hBrush;
+  RECT rc=tbcd->nmcd.rc;
+  int nColor=UITC_FACE;
+
+  if (tbcd->nmcd.dwDrawStage == CDDS_PREPAINT)
+    GetClientRect(tbcd->nmcd.hdr.hwndFrom, &rc);
+  else if (tbcd->nmcd.dwDrawStage != CDDS_ITEMPREPAINT)
+    return CDRF_DODEFAULT;
+  else if (tbcd->nmcd.uItemState & (CDIS_HOT|CDIS_SELECTED))
+    nColor=UITC_HOT;
+
+  if (hBrush=CreateSolidBrush(GetThemeColor(nColor)))
+  {
+    FillRect(tbcd->nmcd.hdc, &rc, hBrush);
+    DeleteObject(hBrush);
+  }
+  if (tbcd->nmcd.dwDrawStage == CDDS_PREPAINT)
+    return CDRF_NOTIFYITEMDRAW;
+  return TBCDRF_NOBACKGROUND|TBCDRF_NOEDGES;
+}
+
 LRESULT CALLBACK FavListDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
   static HWND hWndItemsList;
@@ -1757,12 +1840,17 @@ LRESULT CALLBACK FavListDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lPar
       int nIcon;
       int nCommand;
 
+      IconMenu_Initialize(hDlg);
       hFavImageList=ImageList_Create(16, 16, ILC_COLOR32|ILC_MASK, 0, 0);
-      ImageList_SetBkColor(hFavImageList, GetSysColor(COLOR_MENU));
+      if (SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
+        ImageList_SetBkColor(hFavImageList, CLR_NONE);
+      else
+        ImageList_SetBkColor(hFavImageList, GetSysColor(COLOR_MENU));
 
       for (nIcon=IDI_ICON_OPEN; nIcon <= IDI_ICON_EDIT; ++nIcon)
       {
         hIcon=(HICON)LoadImageA(hInstanceDLL, MAKEINTRESOURCEA(nIcon), IMAGE_ICON, 16, 16, 0);
+        hIcon=GetThemeIcon(hIcon);
         ImageList_AddIcon(hFavImageList, hIcon);
         DestroyIcon(hIcon);
       }
@@ -1835,6 +1923,7 @@ LRESULT CALLBACK FavListDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lPar
     //SubClass listbox
     OldListBoxProc=(WNDPROC)GetWindowLongPtrWide(hWndItemsList, GWLP_WNDPROC);
     SetWindowLongPtrWide(hWndItemsList, GWLP_WNDPROC, (UINT_PTR)NewListBoxProc);
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_CONTEXTMENU)
   {
@@ -1868,7 +1957,15 @@ LRESULT CALLBACK FavListDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lPar
   }
   else if (uMsg == WM_NOTIFY)
   {
-    if (((NMHDR *)lParam)->code == TTN_GETDISPINFOA)
+    if (((NMHDR *)lParam)->code == NM_CUSTOMDRAW)
+    {
+      if (((NMHDR *)lParam)->hwndFrom == hFavToolbar && SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
+      {
+        SetWindowLongPtrWide(hDlg, DWLP_MSGRESULT, DrawFavToolbar((NMTBCUSTOMDRAW *)lParam));
+        return TRUE;
+      }
+    }
+    else if (((NMHDR *)lParam)->code == TTN_GETDISPINFOA)
     {
       int nStrID=((int)((NMHDR *)lParam)->idFrom - IDC_ITEM_OPEN) + STRID_MENU_OPEN;
 
@@ -2168,6 +2265,8 @@ BOOL CALLBACK FavEditDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     SetDlgItemTextWide(hDlg, IDCANCEL, GetLangStringW(wLangModule, STRID_CANCEL));
     SetWindowTextWide(hWndName, fi->wszName);
     SetWindowTextWide(hWndFile, fi->wszFile);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -3603,7 +3702,7 @@ void UpdateContextMenu(POPUPMENU *hMenuStack, POPUPMENU *hManualStack, HMENU hSu
       if (lpMenuItem->hSubMenu == hSubMenu)
       {
         //Load icon optimization (part 5):
-        if (lpMenuItem->nFileIconIndex != -1)
+        if (lpMenuItem->nFileIconIndex != -1 && lpMenuItem->nIconTheme != (IconMenu_bDarkTheme?IT_DARK:IT_LIGHT))
         {
           HICON hIcon=NULL;
 
@@ -3630,12 +3729,13 @@ void UpdateContextMenu(POPUPMENU *hMenuStack, POPUPMENU *hManualStack, HMENU hSu
           }
           if (hIcon)
           {
+            hIcon=GetThemeIcon(hIcon);
             ImageList_ReplaceIcon(hMenuStack->hImageList, lpMenuItem->nImageListIconIndex, hIcon);
             DestroyIcon(hIcon);
           }
           else ImageList_ReplaceIcon(hMenuStack->hImageList, lpMenuItem->nImageListIconIndex, hIconHollow);
 
-          lpMenuItem->nFileIconIndex=-1;
+          lpMenuItem->nIconTheme=IconMenu_bDarkTheme?IT_DARK:IT_LIGHT;
         }
 
         if (lpMenuItem->bUpdateItem && lpMenuItem->nUpdateTime != nCurrentUpdateTime)
