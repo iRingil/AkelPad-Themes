@@ -945,6 +945,8 @@ int CALLBACK BrowseCallbackProc(HWND hWnd, UINT uMsg, LPARAM lParam, LPARAM lpDa
 {
   if (uMsg == BFFM_INITIALIZED)
   {
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hWnd, 0);
+
     if (bOldWindows)
     {
       char szPath[MAX_PATH];
