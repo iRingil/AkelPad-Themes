@@ -1241,6 +1241,16 @@ LRESULT CALLBACK UIThemeEdgeProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPa
   lResult=UIThemeCallProc(hWnd, uMsg, wParam, lParam);
   if (uMsg == WM_NCPAINT)
     UIThemeDrawEdge(hWnd);
+  else if (uMsg == WM_CTLCOLOREDIT && UIThemeIsDrawn())
+  {
+    //Label edit control of the tree or list. Program can set its own colors.
+    if (!lResult || lResult == (LRESULT)GetSysColorBrush(COLOR_WINDOW))
+    {
+      SetTextColor((HDC)wParam, UIThemeGetColor(UITC_WINDOWTEXT));
+      SetBkColor((HDC)wParam, UIThemeGetColor(UITC_WINDOW));
+      return (LRESULT)hUIThemeWindowBrush;
+    }
+  }
   return lResult;
 }
 
