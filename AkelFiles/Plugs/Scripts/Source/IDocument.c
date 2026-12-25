@@ -767,6 +767,7 @@ BOOL CALLBACK InputBoxProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
         SetWindowPos(hWndCancel, 0, rc.left, rc.top + nHeight, 0, 0, SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
       }
     }
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -3551,6 +3552,11 @@ LRESULT CALLBACK DialogCallbackProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM 
         lpScriptThread->bBusy=FALSE;
       }
     }
+
+    //Controls of the script window are created
+    if (uMsg == WM_CREATE || uMsg == WM_INITDIALOG || uMsg == AKDN_UITHEME)
+      SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hWnd, 0);
+
     if (lResult) return lResult;
     if (lpCallback->bDlgProc) return FALSE;
   }

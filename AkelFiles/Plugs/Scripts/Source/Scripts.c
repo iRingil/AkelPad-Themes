@@ -620,6 +620,7 @@ BOOL CALLBACK MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     lpOldFilterProc=(WNDPROC)GetWindowLongPtrWide(hWndScriptsFilter, GWLP_WNDPROC);
     SetWindowLongPtrWide(hWndScriptsFilter, GWLP_WNDPROC, (UINT_PTR)NewFilterProc);
 
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
     bOpeningDlg=FALSE;
   }
   else if (uMsg == WM_CONTEXTMENU)
@@ -1048,6 +1049,8 @@ BOOL CALLBACK ColumnsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       }
     }
     nSelItem=-1;
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_CONTEXTMENU)
   {
@@ -1173,8 +1176,20 @@ BOOL CALLBACK ColumnsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
             if (lpColumn && (lpColumn->dwFlags & LCF_CONTENT))
             {
-              lplvcd->clrText=RGB(0x00, 0x00, 0xFF);
-              lplvcd->clrTextBk=RGB(0xFF, 0xFF, 0xFF);
+              //Old AkelPad version returns zero (UITT_STANDARD)
+              int nType=(int)SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0);
+
+              if (nType == UITT_DARK)
+                lplvcd->clrText=RGB(0x80, 0xC0, 0xFF);
+              else if (nType == UITT_LIGHT)
+                lplvcd->clrText=RGB(0x00, 0x00, 0xC0);
+              else
+                lplvcd->clrText=RGB(0x00, 0x00, 0xFF);
+
+              if (nType != UITT_STANDARD)
+                lplvcd->clrTextBk=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_WINDOW, 0);
+              else
+                lplvcd->clrTextBk=RGB(0xFF, 0xFF, 0xFF);
             }
           }
           lResult=CDRF_DODEFAULT;
@@ -1332,6 +1347,8 @@ BOOL CALLBACK CodeDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       SendMessage(hWndMemLeakCheck, BM_SETCHECK, BST_CHECKED, 0);
     if (dwDebugCode & DBG_SYSCALL)
       SendMessage(hWndSysCallCheck, BM_SETCHECK, BST_CHECKED, 0);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -1996,6 +2013,21 @@ LRESULT CALLBACK NewMainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
   {
     g_MainMessageBox=FALSE;
     //ShowScriptWindowsAll(TRUE);
+  }
+  else if (uMsg == AKDN_UITHEME)
+  {
+    SCRIPTTHREAD *lpScriptThread;
+    CALLBACKITEM *lpCallback;
+
+    //Don't wait for the busy scripts
+    for (lpScriptThread=hThreadStack.first; lpScriptThread; lpScriptThread=lpScriptThread->next)
+    {
+      for (lpCallback=lpScriptThread->hDialogCallbackStack.first; lpCallback; lpCallback=lpCallback->next)
+      {
+        if (lpCallback->hHandle)
+          PostMessage((HWND)lpCallback->hHandle, AKDN_UITHEME, wParam, lParam);
+      }
+    }
   }
   else if (uMsg == AKDN_MAIN_ONFINISH)
   {
