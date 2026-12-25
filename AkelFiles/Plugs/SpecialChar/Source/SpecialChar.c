@@ -891,6 +891,8 @@ BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     SendMessage(hDlg, WM_COMMAND, MAKELONG(IDC_LIST, LBN_SELCHANGE), (LPARAM)hWndList);
     SendMessage(hDlg, WM_COMMAND, MAKELONG(IDC_OLDCHARSPECIAL_COMBO, CBN_SELENDOK), (LPARAM)hWndOldCharSpecialCombo);
     SendMessage(hDlg, WM_COMMAND, IDC_CODERTHEME_CHECK, 0);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == AKDLL_UPDATEADDMODIFY)
   {
@@ -951,6 +953,9 @@ BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     DRAWITEMSTRUCT *dis=(DRAWITEMSTRUCT *)lParam;
     HBRUSH hBrush;
     DWORD dwColor=GetSysColor(COLOR_BTNFACE);
+
+    if (SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
+      dwColor=(DWORD)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_FACE, 0);
 
     if (wParam == IDC_NEWCHARBASICTEXTCUSTOM_BUTTON)
     {
