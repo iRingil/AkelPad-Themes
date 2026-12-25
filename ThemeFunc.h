@@ -2108,7 +2108,9 @@ LRESULT CALLBACK UIThemeButtonProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
   lResult=UIThemeCallProc(hWnd, uMsg, wParam, lParam);
 
   //System can draw button without WM_PAINT
-  if (uMsg == BM_SETSTATE || uMsg == BM_SETCHECK || uMsg == BM_SETSTYLE || uMsg == WM_ENABLE || uMsg == WM_SETTEXT || uMsg == WM_SETFOCUS || uMsg == WM_KILLFOCUS || uMsg == WM_UPDATEUISTATE)
+  if (uMsg == WM_NCPAINT)
+    UIThemeDrawEdge(hWnd);
+  else if (uMsg == BM_SETSTATE || uMsg == BM_SETCHECK || uMsg == BM_SETSTYLE || uMsg == WM_ENABLE || uMsg == WM_SETTEXT || uMsg == WM_SETFOCUS || uMsg == WM_KILLFOCUS || uMsg == WM_UPDATEUISTATE)
     InvalidateRect(hWnd, NULL, FALSE);
   return lResult;
 }
