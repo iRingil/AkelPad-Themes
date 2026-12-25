@@ -1,0 +1,141 @@
+*****************************************************************
+***                 AkelPad plugin development                ***
+*****************************************************************
+
+
+*** Window themes ***
+
+User selects window theme in "Colors" dialog of the program. Theme colors are applied to the
+menu, tabs, status bar and dialogs of the program. Windows of the plugin aren't changed until
+plugin asks for it. For most of the plugins one line of code is enough.
+
+Messages, types (UITT_*) and colors (UITC_*) are described in AkelDLL.h. Copy fresh AkelDLL.h
+to the plugin sources. In other languages use numeric values:
+  AKDN_UITHEME     WM_USER + 71
+  AKD_GETUITHEME   WM_USER + 259
+  AKD_GETUICOLOR   WM_USER + 260
+  AKD_SETUIDIALOG  WM_USER + 262
+
+In examples hMainWnd is a PLUGINDATA.hMainWnd.
+
+
+1. Dialog.
+
+Send AKD_SETUIDIALOG at the end of WM_INITDIALOG, when all controls are created and filled:
+
+  BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
+  {
+    if (uMsg == WM_INITDIALOG)
+    {
+      //...
+
+      SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
+    }
+    //...
+    return FALSE;
+  }
+
+That is all for the usual settings dialog. Nothing is changed if "Standard" theme is selected.
+
+
+2. Panel or modeless dialog.
+
+Window theme can be changed while such window is opened. In addition to the first item, send
+AKD_SETUIDIALOG again on AKDN_UITHEME notification:
+
+  LRESULT CALLBACK NewMainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+  {
+    if (uMsg == AKDN_UITHEME)
+    {
+      if (hWndPanel)
+        SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hWndPanel, 0);
+    }
+    else if (uMsg == AKDN_MAIN_ONFINISH)
+    {
+      NewMainProcData->NextProc(hWnd, uMsg, wParam, lParam);
+
+      //Remove subclass
+      SendMessage(hMainWnd, AKD_SETMAINPROC, (WPARAM)NULL, (LPARAM)&NewMainProcData);
+      NewMainProcData=NULL;
+      return 0;
+    }
+    return NewMainProcData->NextProc(hWnd, uMsg, wParam, lParam);
+  }
+
+  //Set subclass
+  NewMainProcData=NULL;
+  SendMessage(hMainWnd, AKD_SETMAINPROC, (WPARAM)NewMainProc, (LPARAM)&NewMainProcData);
+
+
+3. Window that is drawn by the plugin.
+
+Get colors with AKD_GETUICOLOR and redraw window (InvalidateRect) on AKDN_UITHEME:
+
+  void FillBackground(HDC hDC, const RECT *rc)
+  {
+    COLORREF crBk;
+    HBRUSH hBrush;
+
+    if (SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
+      crBk=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_FACE, 0);
+    else
+      crBk=GetSysColor(COLOR_BTNFACE);
+
+    if (hBrush=CreateSolidBrush(crBk))
+    {
+      FillRect(hDC, rc, hBrush);
+      DeleteObject(hBrush);
+    }
+  }
+
+Don't mix theme colors with system colors: use text color together with background color of the
+same pair, for example UITC_WINDOWTEXT on UITC_WINDOW. For icons and pictures check AKD_GETUITHEME:
+if it returns UITT_DARK, then dark icons are poorly visible.
+
+
+4. AkelEdit window in the plugin dialog.
+
+AKD_SETUIDIALOG draws only its edge and scroll bars. Set colors after each
+AKD_SETUIDIALOG, both on WM_INITDIALOG and on AKDN_UITHEME:
+
+  void SetEditColors(HWND hWndEdit)
+  {
+    AECOLORS aec;
+
+    aec.dwFlags=AECLR_CARET|AECLR_BASICTEXT|AECLR_BASICBK|AECLR_SELTEXT|AECLR_SELBK|AECLR_ACTIVELINETEXT|AECLR_ACTIVELINEBK;
+    if (SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
+    {
+      aec.crBasicText=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_WINDOWTEXT, 0);
+      aec.crBasicBk=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_WINDOW, 0);
+      aec.crSelText=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_SELECTIONTEXT, 0);
+      aec.crSelBk=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_SELECTION, 0);
+      aec.crCaret=aec.crBasicText;
+      aec.crActiveLineText=aec.crBasicText;
+      aec.crActiveLineBk=aec.crBasicBk;
+    }
+    else aec.dwFlags|=AECLR_DEFAULT;
+
+    SendMessage(hWndEdit, AEM_SETCOLORS, 0, (LPARAM)&aec);
+  }
+
+
+*** Window themes: remarks ***
+
+- Older versions of the program don't know these messages and return zero. Zero is UITT_STANDARD,
+  so plugin works as before and minimum program version can be left unchanged. But color is also
+  zero (black), so check AKD_GETUITHEME before AKD_GETUICOLOR.
+- Standard controls of the dialog are supported: buttons, edit controls, lists, trees, tabs,
+  headers, hotkeys, spins and trackbars. Toolbars and owner-drawn controls should be drawn by
+  the plugin.
+- Own colors of the edit controls and list boxes (WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX) are kept.
+  Own colors of the static text and dialog background (WM_CTLCOLORSTATIC, WM_CTLCOLORDLG) are
+  replaced with theme colors.
+- Own colors of the list view and tree view should be set after each AKD_SETUIDIALOG.
+- AKD_SETUIDIALOG removes LVS_EX_GRIDLINES style of the list view, because color of the grid lines
+  can't be changed. Modeless dialog should set it again before AKD_SETUIDIALOG.
+- If controls are created after WM_INITDIALOG, then send AKD_SETUIDIALOG again.
+- Message boxes (MessageBox), color dialog (ChooseColor), popup menus and tooltips are drawn by
+  the program, if they are created in the main thread. Nothing needs to be done.
+- For folder selection dialog (SHBrowseForFolder) send AKD_SETUIDIALOG on BFFM_INITIALIZED.
+- Check the plugin with "Deep dark", "Light gray" and "Standard" themes and change theme while
+  plugin window is opened.

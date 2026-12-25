@@ -1,0 +1,141 @@
+*****************************************************************
+***               Разработка плагинов AkelPad                 ***
+*****************************************************************
+
+
+*** Темы окна ***
+
+Пользователь выбирает тему окна в диалоге программы "Цвета". Цвета темы применяются к меню,
+вкладкам, строке состояния и диалогам программы. Окна плагина не меняются, пока плагин сам
+об этом не попросит. Для большинства плагинов достаточно одной строки кода.
+
+Сообщения, типы (UITT_*) и цвета (UITC_*) описаны в AkelDLL.h. Скопируйте свежий AkelDLL.h в
+исходники плагина. В других языках используйте числовые значения:
+  AKDN_UITHEME     WM_USER + 71
+  AKD_GETUITHEME   WM_USER + 259
+  AKD_GETUICOLOR   WM_USER + 260
+  AKD_SETUIDIALOG  WM_USER + 262
+
+В примерах hMainWnd - это PLUGINDATA.hMainWnd.
+
+
+1. Диалог.
+
+Отправьте AKD_SETUIDIALOG в конце WM_INITDIALOG, когда все элементы созданы и заполнены:
+
+  BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
+  {
+    if (uMsg == WM_INITDIALOG)
+    {
+      //...
+
+      SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
+    }
+    //...
+    return FALSE;
+  }
+
+Для обычного диалога настроек это все. Если выбрана тема "Standard", ничего не меняется.
+
+
+2. Панель или немодальный диалог.
+
+Пока такое окно открыто, тема может смениться. В дополнение к первому пункту отправьте
+AKD_SETUIDIALOG еще раз при получении уведомления AKDN_UITHEME:
+
+  LRESULT CALLBACK NewMainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+  {
+    if (uMsg == AKDN_UITHEME)
+    {
+      if (hWndPanel)
+        SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hWndPanel, 0);
+    }
+    else if (uMsg == AKDN_MAIN_ONFINISH)
+    {
+      NewMainProcData->NextProc(hWnd, uMsg, wParam, lParam);
+
+      //Remove subclass
+      SendMessage(hMainWnd, AKD_SETMAINPROC, (WPARAM)NULL, (LPARAM)&NewMainProcData);
+      NewMainProcData=NULL;
+      return 0;
+    }
+    return NewMainProcData->NextProc(hWnd, uMsg, wParam, lParam);
+  }
+
+  //Set subclass
+  NewMainProcData=NULL;
+  SendMessage(hMainWnd, AKD_SETMAINPROC, (WPARAM)NewMainProc, (LPARAM)&NewMainProcData);
+
+
+3. Окно, которое плагин рисует сам.
+
+Получите цвета с помощью AKD_GETUICOLOR и перерисуйте окно (InvalidateRect) при AKDN_UITHEME:
+
+  void FillBackground(HDC hDC, const RECT *rc)
+  {
+    COLORREF crBk;
+    HBRUSH hBrush;
+
+    if (SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
+      crBk=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_FACE, 0);
+    else
+      crBk=GetSysColor(COLOR_BTNFACE);
+
+    if (hBrush=CreateSolidBrush(crBk))
+    {
+      FillRect(hDC, rc, hBrush);
+      DeleteObject(hBrush);
+    }
+  }
+
+Не смешивайте цвета темы с системными: используйте цвет текста вместе с цветом фона из той же
+пары, например UITC_WINDOWTEXT на UITC_WINDOW. Для значков и рисунков проверяйте AKD_GETUITHEME:
+если вернулось UITT_DARK, то темные значки будут плохо видны.
+
+
+4. Окно AkelEdit в диалоге плагина.
+
+AKD_SETUIDIALOG рисует только его рамку и полосы прокрутки. Устанавливайте цвета
+после каждого AKD_SETUIDIALOG: и при WM_INITDIALOG, и при AKDN_UITHEME:
+
+  void SetEditColors(HWND hWndEdit)
+  {
+    AECOLORS aec;
+
+    aec.dwFlags=AECLR_CARET|AECLR_BASICTEXT|AECLR_BASICBK|AECLR_SELTEXT|AECLR_SELBK|AECLR_ACTIVELINETEXT|AECLR_ACTIVELINEBK;
+    if (SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
+    {
+      aec.crBasicText=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_WINDOWTEXT, 0);
+      aec.crBasicBk=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_WINDOW, 0);
+      aec.crSelText=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_SELECTIONTEXT, 0);
+      aec.crSelBk=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_SELECTION, 0);
+      aec.crCaret=aec.crBasicText;
+      aec.crActiveLineText=aec.crBasicText;
+      aec.crActiveLineBk=aec.crBasicBk;
+    }
+    else aec.dwFlags|=AECLR_DEFAULT;
+
+    SendMessage(hWndEdit, AEM_SETCOLORS, 0, (LPARAM)&aec);
+  }
+
+
+*** Темы окна: замечания ***
+
+- Старые версии программы не знают этих сообщений и возвращают ноль. Ноль - это UITT_STANDARD,
+  поэтому плагин работает как раньше и минимальную версию программы можно не менять. Но цвет
+  тоже будет нулевым (черным), поэтому проверяйте AKD_GETUITHEME перед AKD_GETUICOLOR.
+- Поддерживаются стандартные элементы диалога: кнопки, поля ввода, списки, деревья, вкладки,
+  заголовки, горячие клавиши, счетчики и ползунки. Панели инструментов и элементы, которые
+  рисует владелец (owner-drawn), плагин должен рисовать сам.
+- Свои цвета полей ввода и простых списков (WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX) сохраняются.
+  Свои цвета надписей и фона диалога (WM_CTLCOLORSTATIC, WM_CTLCOLORDLG) заменяются цветами темы.
+- Свои цвета списков (list view) и деревьев (tree view) нужно устанавливать после каждого
+  AKD_SETUIDIALOG.
+- AKD_SETUIDIALOG убирает у списка стиль LVS_EX_GRIDLINES, так как цвет линий сетки нельзя
+  изменить. Немодальный диалог должен вернуть его перед отправкой AKD_SETUIDIALOG.
+- Если элементы создаются после WM_INITDIALOG, то отправьте AKD_SETUIDIALOG еще раз.
+- Окна сообщений (MessageBox), диалог выбора цвета (ChooseColor), всплывающие меню и подсказки
+  рисует программа, если они созданы в главном потоке. Ничего делать не нужно.
+- Для диалога выбора папки (SHBrowseForFolder) отправьте AKD_SETUIDIALOG при BFFM_INITIALIZED.
+- Проверьте плагин с темами "Deep dark", "Light gray" и "Standard" и смените тему при открытом
+  окне плагина.
