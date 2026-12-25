@@ -15,7 +15,8 @@
  * UIThemeStaticProc, UIThemeSetListChecks                       *
  * UIThemeEnumControlsProc, UIThemeSetDialog                     *
  * UIThemeSetTip, UIThemeTipProc, UIThemeCBTProc                 *
- * UIThemeEnumTipsProc, UIThemeSetTips                           *
+ * UIThemeEnumTipsProc, UIThemeSetTips, UIThemeSetNextDialog     *
+ * UIThemeRecolorItem, UIThemeFontProc                           *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
@@ -47,6 +48,15 @@
 //Button is under cursor
 #define BST_HOT_UI          0x0200
 
+//Text of the link is drawn with colors of the device context (Vista+)
+#define LM_SETITEM_UI       (WM_USER + 0x302)
+#define LIF_ITEMINDEX_UI    0x0001
+#define LIF_STATE_UI        0x0002
+#define LIS_DEFAULTCOLORS_UI 0x0010
+
+//Controls of the system font dialog, see dlgs.h
+#define IDC_FONT_SAMPLE_UI  0x0444 //stc5
+
 //Windows 10 1903, first build with SetPreferredAppMode
 #define UITHEME_MINBUILD    18362
 
@@ -63,6 +73,15 @@ typedef struct {
   UAHMENU um;
   int nPosition;      //Item position. Other members are not used.
 } UAHDRAWMENUITEM;
+
+typedef struct {
+  UINT uMask;
+  int nLink;
+  UINT uState;
+  UINT uStateMask;
+  wchar_t wszID[48];
+  wchar_t wszUrl[2084];
+} LITEM_UI;
 
 typedef struct {
   const wchar_t *wpName;         //Theme name.
@@ -108,6 +127,9 @@ LRESULT CALLBACK UIThemeHotkeyProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
 void UIThemeSetListChecks(HWND hWnd);
 BOOL CALLBACK UIThemeEnumControlsProc(HWND hWnd, LPARAM lParam);
 void UIThemeSetDialog(HWND hDlg);
+void UIThemeSetNextDialog(WNDPROC lpfnProc);
+void UIThemeRecolorItem(HWND hDlg, WPARAM wParam, const DRAWITEMSTRUCT *lpdis);
+LRESULT CALLBACK UIThemeFontProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
 #endif //_THEMEFUNC_H_
 
@@ -255,6 +277,9 @@ static HBRUSH hUIThemeWindowBrush=NULL;
 
 //Hook for new tooltips
 static HHOOK hUIThemeHook=NULL;
+
+//Procedure for the next system dialog
+static WNDPROC lpfnUIThemeNextDialog=NULL;
 
 /********************************************************************
  *
@@ -1345,8 +1370,16 @@ LRESULT CALLBACK UIThemeCBTProc(int iCode, WPARAM wParam, LPARAM lParam)
 
   if (iCode == HCBT_CREATEWND)
   {
-    if (GetClassNameW((HWND)wParam, wszClass, MAX_PATH) && !xstrcmpiW(wszClass, L"tooltips_class32"))
-      UIThemeSubclass((HWND)wParam, UIThemeTipProc);
+    if (GetClassNameW((HWND)wParam, wszClass, MAX_PATH))
+    {
+      if (!xstrcmpiW(wszClass, L"tooltips_class32"))
+        UIThemeSubclass((HWND)wParam, UIThemeTipProc);
+      else if (lpfnUIThemeNextDialog && !xstrcmpiW(wszClass, L"#32770"))
+      {
+        UIThemeSubclass((HWND)wParam, lpfnUIThemeNextDialog);
+        lpfnUIThemeNextDialog=NULL;
+      }
+    }
   }
   return CallNextHookEx(hUIThemeHook, iCode, wParam, lParam);
 }
@@ -1632,11 +1665,43 @@ LRESULT CALLBACK UIThemeComboProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
   DWORD dwStyle=(DWORD)GetWindowLongPtrW(hWnd, GWL_STYLE);
   DWORD dwType=dwStyle & 0x3;
 
-  if (!UIThemeIsDrawn() || dwType == CBS_SIMPLE || (dwStyle & (CBS_OWNERDRAWFIXED|CBS_OWNERDRAWVARIABLE)))
+  if (!UIThemeIsDrawn())
     return UIThemeCallProc(hWnd, uMsg, wParam, lParam);
 
   if (uMsg == WM_ERASEBKGND)
     return 1;
+  if (uMsg == WM_PAINT && dwType == CBS_SIMPLE)
+  {
+    PAINTSTRUCT ps;
+    COMBOBOXINFO cbi;
+    RECT rcClient;
+    RECT rcEdit;
+    RECT rcList;
+
+    if (BeginPaint(hWnd, &ps))
+    {
+      GetClientRect(hWnd, &rcClient);
+      cbi.cbSize=sizeof(COMBOBOXINFO);
+
+      if (GetComboBoxInfo(hWnd, &cbi))
+      {
+        //Edit control and list draw itself
+        GetWindowRect(cbi.hwndItem, &rcEdit);
+        MapWindowPoints(NULL, hWnd, (POINT *)&rcEdit, 2);
+        ExcludeClipRect(ps.hdc, rcEdit.left, rcEdit.top, rcEdit.right, rcEdit.bottom);
+        GetWindowRect(cbi.hwndList, &rcList);
+        MapWindowPoints(NULL, hWnd, (POINT *)&rcList, 2);
+        ExcludeClipRect(ps.hdc, rcList.left, rcList.top, rcList.right, rcList.bottom);
+
+        UIThemeFillRect(ps.hdc, 0, 0, rcClient.right, rcClient.bottom, UITC_FACE);
+        rcClient.bottom=min(rcEdit.bottom + rcEdit.top, rcList.top);
+        UIThemeFillRect(ps.hdc, 0, 0, rcClient.right, rcClient.bottom, UITC_WINDOW);
+        UIThemeDrawFrame(ps.hdc, &rcClient, (GetFocus() == cbi.hwndItem)?UITC_GRAYTEXT:UITC_BORDER);
+      }
+      EndPaint(hWnd, &ps);
+    }
+    return 0;
+  }
   if (uMsg == WM_PAINT)
   {
     PAINTSTRUCT ps;
@@ -1671,7 +1736,26 @@ LRESULT CALLBACK UIThemeComboProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
       UIThemeFillRect(hDC, 0, 0, rcClient.right, rcClient.bottom, bEnabled?UITC_WINDOW:UITC_FACE);
       UIThemeDrawFrame(hDC, &rcClient, (bEnabled && GetFocus() == hWnd)?UITC_GRAYTEXT:UITC_BORDER);
 
-      if (dwType == CBS_DROPDOWNLIST)
+      if (dwType == CBS_DROPDOWNLIST && (dwStyle & (CBS_OWNERDRAWFIXED|CBS_OWNERDRAWVARIABLE)))
+      {
+        DRAWITEMSTRUCT dis;
+
+        //Item is drawn by the dialog
+        dis.CtlType=ODT_COMBOBOX;
+        dis.CtlID=GetDlgCtrlID(hWnd);
+        dis.itemID=(UINT)SendMessage(hWnd, CB_GETCURSEL, 0, 0);
+        dis.itemAction=ODA_DRAWENTIRE;
+        dis.itemState=ODS_COMBOBOXEDIT|(bEnabled?0:ODS_DISABLED);
+        dis.hwndItem=hWnd;
+        dis.hDC=hDC;
+        dis.rcItem=rcClient;
+        InflateRect(&dis.rcItem, -3, -3);
+        dis.rcItem.right-=nArrow;
+        dis.itemData=(ULONG_PTR)SendMessage(hWnd, CB_GETITEMDATA, dis.itemID, 0);
+        if (dis.itemID != (UINT)CB_ERR)
+          SendMessage(GetParent(hWnd), WM_DRAWITEM, (WPARAM)dis.CtlID, (LPARAM)&dis);
+      }
+      else if (dwType == CBS_DROPDOWNLIST)
       {
         rcText=rcClient;
         rcText.left+=5;
@@ -2076,7 +2160,7 @@ BOOL CALLBACK UIThemeEnumControlsProc(HWND hWnd, LPARAM lParam)
       UIThemeSetScroll(cbi.hwndList);
     UIThemeSubclass(hWnd, UIThemeComboProc);
   }
-  else if (!xstrcmpiW(wszClass, L"Edit") || !xstrcmpiW(wszClass, L"ListBox") || !xstrcmpiW(wszClass, L"AkelEditA") || !xstrcmpiW(wszClass, L"AkelEditW") || !xstrcmpiW(wszClass, L"RichEdit20W") || !xstrcmpiW(wszClass, L"AkelPad Print Preview"))
+  else if (!xstrcmpiW(wszClass, L"Edit") || !xstrcmpiW(wszClass, L"ListBox") || !xstrcmpiW(wszClass, L"ComboLBox") || !xstrcmpiW(wszClass, L"AkelEditA") || !xstrcmpiW(wszClass, L"AkelEditW") || !xstrcmpiW(wszClass, L"RichEdit20W") || !xstrcmpiW(wszClass, L"AkelPad Print Preview"))
   {
     UIThemeSetScroll(hWnd);
     UIThemeSubclass(hWnd, UIThemeEdgeProc);
@@ -2105,6 +2189,20 @@ BOOL CALLBACK UIThemeEnumControlsProc(HWND hWnd, LPARAM lParam)
     SendMessage(hWnd, TVM_SETTEXTCOLOR, 0, UIThemeGetColor(UITC_WINDOWTEXT));
     SendMessage(hWnd, TVM_SETLINECOLOR, 0, UIThemeGetColor(UITC_GRAYTEXT));
     UIThemeSubclass(hWnd, UIThemeEdgeProc);
+  }
+  else if (!xstrcmpiW(wszClass, L"SysLink"))
+  {
+    LITEM_UI *lpItem;
+
+    if (lpItem=(LITEM_UI *)API_HeapAlloc(hHeap, HEAP_ZERO_MEMORY, sizeof(LITEM_UI)))
+    {
+      lpItem->uMask=LIF_ITEMINDEX_UI|LIF_STATE_UI;
+      lpItem->uState=UIThemeIsDrawn()?LIS_DEFAULTCOLORS_UI:0;
+      lpItem->uStateMask=LIS_DEFAULTCOLORS_UI;
+      while (SendMessage(hWnd, LM_SETITEM_UI, 0, (LPARAM)lpItem))
+        ++lpItem->nLink;
+      API_HeapFree(hHeap, 0, (LPVOID)lpItem);
+    }
   }
   else if (!xstrcmpiW(wszClass, L"SysHeader32"))
   {
@@ -2150,6 +2248,186 @@ void UIThemeSetDialog(HWND hDlg)
     EnumChildWindows(hDlg, UIThemeEnumControlsProc, 0);
     RedrawWindow(hDlg, NULL, NULL, RDW_INVALIDATE|RDW_ERASE|RDW_FRAME|RDW_ALLCHILDREN);
   }
+}
+
+/********************************************************************
+ *
+ *  UIThemeSetNextDialog
+ *
+ *Set window procedure for the next created dialog. It is used for dialogs that are created by the system.
+ *
+ *[in] WNDPROC lpfnProc  New window procedure. NULL to cancel.
+ *
+ *Note:
+ *  Procedure is responsible for calling UIThemeSetDialog on WM_INITDIALOG.
+ ********************************************************************/
+void UIThemeSetNextDialog(WNDPROC lpfnProc)
+{
+  if (UIThemeIsDrawn())
+    lpfnUIThemeNextDialog=lpfnProc;
+  else
+    lpfnUIThemeNextDialog=NULL;
+}
+
+/********************************************************************
+ *
+ *  UIThemeRecolorItem
+ *
+ *Draw item with the old dialog procedure and replace system colors with colors of the current theme.
+ *
+ *[in] HWND hDlg                    Dialog handle.
+ *[in] WPARAM wParam                First parameter of the WM_DRAWITEM message.
+ *[in] const DRAWITEMSTRUCT *lpdis  Second parameter of the WM_DRAWITEM message.
+ ********************************************************************/
+void UIThemeRecolorItem(HWND hDlg, WPARAM wParam, const DRAWITEMSTRUCT *lpdis)
+{
+  DRAWITEMSTRUCT dis=*lpdis;
+  BITMAPINFO bmi;
+  HBITMAP hBitmap;
+  HBITMAP hBitmapOld;
+  HFONT hFontOld;
+  BYTE *lpBits;
+  BYTE *lpPixel;
+  COLORREF crSysBk=GetSysColor(COLOR_WINDOW);
+  COLORREF crSysText=GetSysColor(COLOR_WINDOWTEXT);
+  COLORREF crBk=UIThemeGetColor((lpdis->itemState & ODS_SELECTED)?UITC_SELECTION:UITC_WINDOW);
+  COLORREF crText=UIThemeGetColor((lpdis->itemState & ODS_SELECTED)?UITC_SELECTIONTEXT:UITC_WINDOWTEXT);
+  int nWidth=lpdis->rcItem.right - lpdis->rcItem.left;
+  int nHeight=lpdis->rcItem.bottom - lpdis->rcItem.top;
+  int nShift;
+  int nFrom;
+  int nTo;
+  int nDiff;
+  int nColor;
+  int i;
+  int c;
+
+  if (nWidth <= 0 || nHeight <= 0)
+    return;
+
+  xmemset(&bmi, 0, sizeof(BITMAPINFO));
+  bmi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+  bmi.bmiHeader.biWidth=nWidth;
+  bmi.bmiHeader.biHeight=nHeight;
+  bmi.bmiHeader.biPlanes=1;
+  bmi.bmiHeader.biBitCount=32;
+  bmi.bmiHeader.biCompression=BI_RGB;
+
+  if (hBitmap=CreateDIBSection(lpdis->hDC, &bmi, DIB_RGB_COLORS, (void **)&lpBits, NULL, 0))
+  {
+    dis.hDC=CreateCompatibleDC(lpdis->hDC);
+    hBitmapOld=(HBITMAP)SelectObject(dis.hDC, hBitmap);
+    hFontOld=(HFONT)SelectObject(dis.hDC, GetCurrentObject(lpdis->hDC, OBJ_FONT));
+    SetRect(&dis.rcItem, 0, 0, nWidth, nHeight);
+    FillRect(dis.hDC, &dis.rcItem, GetSysColorBrush(COLOR_WINDOW));
+    SetTextColor(dis.hDC, crSysText);
+    SetBkColor(dis.hDC, crSysBk);
+
+    //Draw as normal item
+    dis.itemState&=~(ODS_SELECTED|ODS_FOCUS);
+    UIThemeCallProc(hDlg, WM_DRAWITEM, wParam, (LPARAM)&dis);
+    GdiFlush();
+
+    //Each channel is moved separately to keep smoothing of the font. Order of the channels is blue, green, red.
+    for (c=0; c < 3; ++c)
+    {
+      nShift=(2 - c) * 8;
+      nFrom=(crSysText >> nShift) & 0xFF;
+      nTo=(crText >> nShift) & 0xFF;
+      nDiff=(int)((crSysBk >> nShift) & 0xFF) - nFrom;
+      if (!nDiff) nDiff=1;
+      lpPixel=lpBits + c;
+
+      for (i=nWidth * nHeight; i > 0; --i)
+      {
+        nColor=nTo + ((int)((crBk >> nShift) & 0xFF) - nTo) * (*lpPixel - nFrom) / nDiff;
+        *lpPixel=(BYTE)max(0, min(nColor, 0xFF));
+        lpPixel+=4;
+      }
+    }
+    BitBlt(lpdis->hDC, lpdis->rcItem.left, lpdis->rcItem.top, nWidth, nHeight, dis.hDC, 0, 0, SRCCOPY);
+
+    SelectObject(dis.hDC, hFontOld);
+    SelectObject(dis.hDC, hBitmapOld);
+    DeleteDC(dis.hDC);
+    DeleteObject(hBitmap);
+  }
+}
+
+/********************************************************************
+ *
+ *  UIThemeFontProc
+ *
+ *Procedure of the system font dialog. Set colors of the dialog and its controls.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeFontProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  LRESULT lResult;
+
+  if (UIThemeIsDrawn())
+  {
+    if (uMsg == WM_INITDIALOG)
+    {
+      lResult=UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+      UIThemeSetDialog(hWnd);
+      return lResult;
+    }
+    else if (uMsg == WM_DRAWITEM)
+    {
+      if (((DRAWITEMSTRUCT *)lParam)->CtlType == ODT_COMBOBOX)
+      {
+        UIThemeRecolorItem(hWnd, wParam, (DRAWITEMSTRUCT *)lParam);
+        return TRUE;
+      }
+    }
+    else if (uMsg == WM_PAINT)
+    {
+      LOGFONTW lf;
+      HFONT hFont;
+      HFONT hFontOld;
+      HWND hWndSample=GetDlgItem(hWnd, IDC_FONT_SAMPLE_UI);
+      HDC hDC;
+      RECT rcSample;
+      wchar_t wszText[MAX_PATH];
+
+      if (hWndSample)
+      {
+        //Sample is drawn on the dialog in place of the hidden control
+        GetWindowRect(hWndSample, &rcSample);
+        MapWindowPoints(NULL, hWnd, (POINT *)&rcSample, 2);
+        ValidateRect(hWnd, &rcSample);
+      }
+      lResult=UIThemeDialogProc(hWnd, uMsg, wParam, lParam);
+
+      if (hWndSample && (hDC=GetDC(hWnd)))
+      {
+        UIThemeFillRect(hDC, rcSample.left, rcSample.top, rcSample.right, rcSample.bottom, UITC_FACE);
+        xmemset(&lf, 0, sizeof(LOGFONTW));
+        SendMessageW(hWnd, WM_CHOOSEFONT_GETLOGFONT, 0, (LPARAM)&lf);
+
+        if (hFont=CreateFontIndirectW(&lf))
+        {
+          hFontOld=(HFONT)SelectObject(hDC, hFont);
+          SetBkMode(hDC, TRANSPARENT);
+          SetTextColor(hDC, UIThemeGetColor(UITC_FACETEXT));
+          GetWindowTextW(hWndSample, wszText, MAX_PATH);
+          DrawTextW(hDC, wszText, -1, &rcSample, DT_SINGLELINE|DT_CENTER|DT_VCENTER|DT_NOPREFIX);
+          SelectObject(hDC, hFontOld);
+          DeleteObject(hFont);
+        }
+        ReleaseDC(hWnd, hDC);
+      }
+      return lResult;
+    }
+  }
+  return UIThemeDialogProc(hWnd, uMsg, wParam, lParam);
 }
 
 #endif //THEME_FUNCTIONS

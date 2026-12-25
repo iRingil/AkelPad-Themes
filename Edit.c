@@ -2718,6 +2718,7 @@ BOOL DoViewFont(HWND hWndOwner, LOGFONTW *lfFont)
   {
     CHOOSEFONTW cfW;
     LOGFONTW lfTmpW;
+    BOOL bResult;
 
     xmemset(&cfW, 0, sizeof(CHOOSEFONTW));
     xmemcpy(&lfTmpW, lfFont, sizeof(LOGFONTW));
@@ -2725,7 +2726,11 @@ BOOL DoViewFont(HWND hWndOwner, LOGFONTW *lfFont)
     cfW.Flags      =CF_FORCEFONTEXIST|CF_INITTOLOGFONTSTRUCT|CF_SCREENFONTS;
     cfW.hwndOwner  =hWndOwner;
     cfW.lpLogFont  =&lfTmpW;
-    if (!ChooseFontW(&cfW))
+    //CF_ENABLEHOOK changes look of the dialog, so don't use it
+    UIThemeSetNextDialog(UIThemeFontProc);
+    bResult=ChooseFontW(&cfW);
+    UIThemeSetNextDialog(NULL);
+    if (!bResult)
       return FALSE;
     xmemcpy(lfFont, &lfTmpW, sizeof(LOGFONTW));
   }
