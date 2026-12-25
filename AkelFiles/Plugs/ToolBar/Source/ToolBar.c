@@ -282,6 +282,12 @@ LRESULT CALLBACK ToolbarBGProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
 LRESULT CALLBACK NewToolbarProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 VOID CALLBACK PaintTimerProc(HWND hwnd, UINT uMsg, UINT_PTR idEvent, DWORD dwTime);
 
+COLORREF GetThemeColor(int nColor);
+void FillThemeRect(HDC hDC, int nLeft, int nTop, int nRight, int nBottom, int nColor);
+void SetToolbarTheme(STACKTOOLBAR *hStack);
+void SetDialogTheme(HWND hDlg);
+void DrawSeparator(HDC hDC, TOOLBARITEM *lpButton);
+LRESULT DrawToolbar(NMTBCUSTOMDRAW *tbcd);
 BOOL CreateToolbarWindow();
 BOOL CreateToolbarData(STACKTOOLBAR *hStack, const wchar_t *wpText);
 DWORD IsFlagOn(DWORD dwSetFlags, DWORD dwCheckFlags);
@@ -382,6 +388,7 @@ HWND hWndMainDlg=NULL;
 RECT rcMainMinMaxDialog={532, 174, 0, 0};
 RECT rcMainCurrentDialog={0};
 int nFocusChanged=0;
+int nUITheme=UITT_STANDARD;
 WNDPROC lpOldToolbarProc=NULL;
 WNDPROC lpOldEditDlgProc=NULL;
 WNDPROCDATA *NewMainProcData=NULL;
@@ -575,6 +582,9 @@ BOOL CALLBACK MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     PostMessage(hDlg, WM_COMMAND, IDC_SIDELEFT, 0);
     //Post AKDLL_SELTEXT because dialog size can be changed after AKD_RESIZEDIALOG
     PostMessage(hDlg, AKDLL_SELTEXT, 0, 0);
+
+    if (nUITheme != UITT_STANDARD)
+      SetDialogTheme(hDlg);
   }
   else if (uMsg == AKDLL_SELTEXT)
   {
@@ -842,6 +852,11 @@ LRESULT CALLBACK NewMainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
       if (bProcess) return lResult;
     }
   }
+  else if (uMsg == AKDN_UITHEME)
+  {
+    SetToolbarTheme(&hStackToolbar);
+    if (hWndMainDlg) SetDialogTheme(hWndMainDlg);
+  }
   else if (uMsg == AKDN_MAIN_ONFINISH)
   {
     NewMainProcData->NextProc(hWnd, uMsg, wParam, lParam);
@@ -941,7 +956,12 @@ LRESULT CALLBACK ToolbarBGProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
   }
   else if (uMsg == WM_NOTIFY)
   {
-    if (((NMHDR *)lParam)->code == TTN_GETDISPINFOA)
+    if (((NMHDR *)lParam)->code == NM_CUSTOMDRAW)
+    {
+      if (nUITheme != UITT_STANDARD && ((NMHDR *)lParam)->hwndFrom == hToolbar)
+        return DrawToolbar((NMTBCUSTOMDRAW *)lParam);
+    }
+    else if (((NMHDR *)lParam)->code == TTN_GETDISPINFOA)
     {
       TOOLBARITEM *lpButton;
 
@@ -1017,6 +1037,40 @@ LRESULT CALLBACK NewToolbarProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPar
       }
     }
   }
+  else if (uMsg == WM_ERASEBKGND)
+  {
+    if (nUITheme != UITT_STANDARD)
+    {
+      RECT rc;
+
+      GetClientRect(hWnd, &rc);
+      FillThemeRect((HDC)wParam, 0, 0, rc.right, rc.bottom, UITC_FACE);
+      return TRUE;
+    }
+  }
+  else if (uMsg == WM_NCPAINT)
+  {
+    if (nUITheme != UITT_STANDARD)
+    {
+      //Divider
+      HDC hDC;
+      RECT rcWindow;
+      POINT ptClient={0, 0};
+
+      if (hDC=GetWindowDC(hWnd))
+      {
+        GetWindowRect(hWnd, &rcWindow);
+        ClientToScreen(hWnd, &ptClient);
+        if (ptClient.y > rcWindow.top)
+        {
+          FillThemeRect(hDC, 0, 0, rcWindow.right - rcWindow.left, ptClient.y - rcWindow.top, UITC_FACE);
+          FillThemeRect(hDC, 0, 0, rcWindow.right - rcWindow.left, 1, UITC_BORDER);
+        }
+        ReleaseDC(hWnd, hDC);
+      }
+      return 0;
+    }
+  }
   else if (uMsg == WM_LBUTTONDBLCLK)
   {
     POINT pt={LOWORD(lParam), HIWORD(lParam)};
@@ -1060,6 +1114,165 @@ VOID CALLBACK PaintTimerProc(HWND hwnd, UINT uMsg, UINT_PTR idEvent, DWORD dwTim
     KillTimer(NULL, dwPaintTimerId);
     dwPaintTimerId=0;
   }
+}
+
+COLORREF GetThemeColor(int nColor)
+{
+  return (COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, nColor, 0);
+}
+
+void FillThemeRect(HDC hDC, int nLeft, int nTop, int nRight, int nBottom, int nColor)
+{
+  HBRUSH hBrush;
+  RECT rc;
+
+  rc.left=nLeft;
+  rc.top=nTop;
+  rc.right=nRight;
+  rc.bottom=nBottom;
+
+  if (hBrush=CreateSolidBrush(GetThemeColor(nColor)))
+  {
+    FillRect(hDC, &rc, hBrush);
+    DeleteObject(hBrush);
+  }
+}
+
+void SetToolbarTheme(STACKTOOLBAR *hStack)
+{
+  COLORREF crBk;
+
+  //Old AkelPad version returns zero (UITT_STANDARD)
+  nUITheme=(int)SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0);
+
+  //Background of the button is drawn in DrawToolbar
+  if (nUITheme != UITT_STANDARD)
+    crBk=CLR_NONE;
+  else
+    crBk=GetSysColor(COLOR_BTNFACE);
+  if (hStack->hImageList)
+    ImageList_SetBkColor(hStack->hImageList, crBk);
+  if (hStack->hDisabledImageList)
+    ImageList_SetBkColor(hStack->hDisabledImageList, crBk);
+
+  if (hToolbar)
+    RedrawWindow(hToolbar, NULL, NULL, RDW_INVALIDATE|RDW_ERASE|RDW_FRAME);
+}
+
+void SetDialogTheme(HWND hDlg)
+{
+  AECOLORS aec;
+
+  SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
+
+  aec.dwFlags=AECLR_CARET|AECLR_BASICTEXT|AECLR_BASICBK|AECLR_SELTEXT|AECLR_SELBK|AECLR_ACTIVELINETEXT|AECLR_ACTIVELINEBK;
+  if (nUITheme != UITT_STANDARD)
+  {
+    aec.crCaret=GetThemeColor(UITC_WINDOWTEXT);
+    aec.crBasicText=aec.crCaret;
+    aec.crBasicBk=GetThemeColor(UITC_WINDOW);
+    aec.crSelText=GetThemeColor(UITC_SELECTIONTEXT);
+    aec.crSelBk=GetThemeColor(UITC_SELECTION);
+    aec.crActiveLineText=aec.crBasicText;
+    aec.crActiveLineBk=aec.crBasicBk;
+  }
+  else aec.dwFlags|=AECLR_DEFAULT;
+
+  SendDlgItemMessage(hDlg, IDC_TOOLBARTEXT, AEM_SETCOLORS, 0, (LPARAM)&aec);
+}
+
+void DrawSeparator(HDC hDC, TOOLBARITEM *lpButton)
+{
+  RECT rc;
+  RECT rcNext;
+  RECT rcClient;
+  int nPos;
+
+  if (!SendMessage(hToolbar, TB_GETITEMRECT, lpButton->tbb.idCommand - 1, (LPARAM)&rc))
+    return;
+  FillThemeRect(hDC, rc.left, rc.top, rc.right, rc.bottom, UITC_FACE);
+
+  if (nToolbarSide == TBSIDE_LEFT || nToolbarSide == TBSIDE_RIGHT)
+  {
+    nPos=(rc.top + rc.bottom) / 2;
+    FillThemeRect(hDC, rc.left + 2, nPos, rc.right - 2, nPos + 1, UITC_BORDER);
+  }
+  else if (lpButton->tbb.fsState & TBSTATE_WRAP)
+  {
+    //Separator between rows
+    if (lpButton->next && SendMessage(hToolbar, TB_GETITEMRECT, lpButton->next->tbb.idCommand - 1, (LPARAM)&rcNext))
+    {
+      GetClientRect(hToolbar, &rcClient);
+      rc.top=rcNext.top - 8;
+      nPos=rcNext.top - 4;
+      FillThemeRect(hDC, 0, rc.top, rcClient.right, rcNext.top, UITC_FACE);
+      FillThemeRect(hDC, 0, nPos, rcClient.right, nPos + 1, UITC_BORDER);
+    }
+  }
+  else
+  {
+    nPos=(rc.left + rc.right) / 2;
+    FillThemeRect(hDC, nPos, rc.top + 2, nPos + 1, rc.bottom - 2, UITC_BORDER);
+  }
+}
+
+LRESULT DrawToolbar(NMTBCUSTOMDRAW *tbcd)
+{
+  TOOLBARITEM *lpButton;
+  HDC hDC=tbcd->nmcd.hdc;
+  RECT rc=tbcd->nmcd.rc;
+  UINT uState=tbcd->nmcd.uItemState;
+  int nBkColor=UITC_FACE;
+  int i;
+
+  if (tbcd->nmcd.dwDrawStage == CDDS_PREPAINT)
+  {
+    GetClientRect(hToolbar, &rc);
+    FillThemeRect(hDC, 0, 0, rc.right, rc.bottom, UITC_FACE);
+    return CDRF_NOTIFYITEMDRAW|CDRF_NOTIFYPOSTPAINT;
+  }
+  if (tbcd->nmcd.dwDrawStage == CDDS_POSTPAINT)
+  {
+    //System doesn't send notifications for separators, so draw over them
+    for (lpButton=hStackToolbar.first; lpButton; lpButton=lpButton->next)
+    {
+      if (lpButton->tbb.fsStyle & TBSTYLE_SEP)
+        DrawSeparator(hDC, lpButton);
+    }
+    return CDRF_DODEFAULT;
+  }
+
+  if (lpButton=StackGetButtonByID(&hStackToolbar, (int)tbcd->nmcd.dwItemSpec))
+  {
+    if (!(uState & CDIS_DISABLED) && (uState & (CDIS_HOT|CDIS_CHECKED|CDIS_SELECTED)))
+      nBkColor=UITC_HOT;
+
+    if (tbcd->nmcd.dwDrawStage == CDDS_ITEMPREPAINT)
+    {
+      if ((uState & (CDIS_CHECKED|CDIS_SELECTED)) || !bFlatButtons)
+      {
+        FillThemeRect(hDC, rc.left, rc.top, rc.right, rc.bottom, UITC_BORDER);
+        FillThemeRect(hDC, rc.left + 1, rc.top + 1, rc.right - 1, rc.bottom - 1, nBkColor);
+      }
+      else FillThemeRect(hDC, rc.left, rc.top, rc.right, rc.bottom, nBkColor);
+      return CDRF_NOTIFYPOSTPAINT|TBCDRF_NOBACKGROUND|TBCDRF_NOEDGES;
+    }
+    else if (tbcd->nmcd.dwDrawStage == CDDS_ITEMPOSTPAINT)
+    {
+      //Drop-down arrow
+      if ((lpButton->tbb.fsStyle & (TBSTYLE_DROPDOWN|BTNS_WHOLEDROPDOWN)) && rc.right - rc.left > sizeButtons.cx)
+      {
+        int nColor=(uState & CDIS_DISABLED)?UITC_GRAYTEXT:UITC_FACETEXT;
+        int nX=(rc.left + sizeButtons.cx + rc.right) / 2;
+        int nY=(rc.top + rc.bottom) / 2 - 2;
+
+        FillThemeRect(hDC, rc.left + sizeButtons.cx, rc.top + 1, rc.right - 1, rc.bottom - 1, nBkColor);
+        for (i=0; i < 4; ++i)
+          FillThemeRect(hDC, nX - 3 + i, nY + i, nX + 4 - i, nY + i + 1, nColor);
+      }
+    }
+  }
+  return CDRF_DODEFAULT;
 }
 
 BOOL CreateToolbarWindow()
@@ -1124,6 +1337,7 @@ BOOL CreateToolbarWindow()
   if (!CreateToolbarData(&hStackToolbar, wszToolBarText))
     bResult=FALSE;
 
+  SetToolbarTheme(&hStackToolbar);
   SetToolbarButtons(&hStackToolbar);
   SetToolbarSize(&hStackToolbar, -1);
   UpdateToolbar(&hStackToolbar);
