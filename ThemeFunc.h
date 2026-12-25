@@ -6,7 +6,7 @@
  * UIThemeGetByIndex, UIThemeGetByName, UIThemeGetCurrent        *
  * UIThemeGetType, UIThemeGetColor, UIThemeSet, UIThemeApply     *
  * UIThemeDrawMenuBitmap, UIThemeMessages, UIThemeIsDrawn        *
- * UIThemeFillRect, UIThemeStatusMessages                        *
+ * UIThemeFillRect, UIThemeStatusMessages, UIThemeTabMessages    *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
@@ -62,6 +62,7 @@ BOOL UIThemeMessages(HWND hWnd, HWND hWndMdiClient, UINT uMsg, WPARAM wParam, LP
 BOOL UIThemeIsDrawn();
 void UIThemeFillRect(HDC hDC, int nLeft, int nTop, int nRight, int nBottom, int nColor);
 BOOL UIThemeStatusMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT *lResult);
+BOOL UIThemeTabMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT *lResult);
 
 #endif //_THEMEFUNC_H_
 
@@ -758,6 +759,135 @@ BOOL UIThemeStatusMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, L
           for (x=0; x < 3 - y; ++x)
             UIThemeFillRect(hDC, rcClient.right - (x + 1) * nSize, rcClient.bottom - (y + 1) * nSize, rcClient.right - (x + 1) * nSize + nDot, rcClient.bottom - (y + 1) * nSize + nDot, UITC_GRAYTEXT);
         }
+      }
+
+      BitBlt(ps.hdc, 0, 0, rcClient.right, rcClient.bottom, hDC, 0, 0, SRCCOPY);
+      if (hFontOld) SelectObject(hDC, hFontOld);
+      SelectObject(hDC, hBitmapOld);
+      DeleteObject(hBitmap);
+      DeleteDC(hDC);
+      EndPaint(hWnd, &ps);
+    }
+    *lResult=0;
+    return TRUE;
+  }
+  return FALSE;
+}
+
+/********************************************************************
+ *
+ *  UIThemeTabMessages
+ *
+ *Draw tab control with colors of the current theme.
+ *
+ *[in] HWND hWnd          Tab control handle.
+ *[in] UINT uMsg          Message.
+ *[in] WPARAM wParam      First message parameter.
+ *[in] LPARAM lParam      Second message parameter.
+ *[out] LRESULT *lResult  Message result.
+ *
+ *Returns: TRUE   message is processed.
+ *         FALSE  message is not processed.
+ ********************************************************************/
+BOOL UIThemeTabMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT *lResult)
+{
+  if (!UIThemeIsDrawn())
+    return FALSE;
+
+  if (uMsg == WM_ERASEBKGND)
+  {
+    *lResult=1;
+    return TRUE;
+  }
+  else if (uMsg == WM_PAINT)
+  {
+    PAINTSTRUCT ps;
+    TCHITTESTINFO thti;
+    TCITEMW tcItem;
+    RECT rcClient;
+    RECT rcItem;
+    RECT rcText;
+    HDC hDC;
+    HBITMAP hBitmap;
+    HBITMAP hBitmapOld;
+    HFONT hFont;
+    HFONT hFontOld=NULL;
+    HIMAGELIST hImageList;
+    wchar_t wszItem[MAX_PATH];
+    int nItemCount;
+    int nItemSel;
+    int nItemHot=-1;
+    int nImageWidth=0;
+    int nImageHeight=0;
+    int nGap=GetSystemMetrics(SM_CXEDGE) * 2;
+    int nWidth;
+    int nColor;
+    int i;
+    int x;
+
+    if (BeginPaint(hWnd, &ps))
+    {
+      GetClientRect(hWnd, &rcClient);
+      hDC=CreateCompatibleDC(ps.hdc);
+      hBitmap=CreateCompatibleBitmap(ps.hdc, rcClient.right, rcClient.bottom);
+      hBitmapOld=(HBITMAP)SelectObject(hDC, hBitmap);
+      if (hFont=(HFONT)SendMessage(hWnd, WM_GETFONT, 0, 0))
+        hFontOld=(HFONT)SelectObject(hDC, hFont);
+      SetBkMode(hDC, TRANSPARENT);
+      UIThemeFillRect(hDC, 0, 0, rcClient.right, rcClient.bottom, UITC_FACE);
+
+      if (hImageList=(HIMAGELIST)SendMessage(hWnd, TCM_GETIMAGELIST, 0, 0))
+        ImageList_GetIconSize(hImageList, &nImageWidth, &nImageHeight);
+      nItemCount=(int)SendMessage(hWnd, TCM_GETITEMCOUNT, 0, 0);
+      nItemSel=(int)SendMessage(hWnd, TCM_GETCURSEL, 0, 0);
+
+      //Tab under cursor
+      GetCursorPos(&thti.pt);
+      if (WindowFromPoint(thti.pt) == hWnd)
+      {
+        ScreenToClient(hWnd, &thti.pt);
+        nItemHot=(int)SendMessage(hWnd, TCM_HITTEST, 0, (LPARAM)&thti);
+      }
+
+      for (i=0; i < nItemCount; ++i)
+      {
+        if (!SendMessage(hWnd, TCM_GETITEMRECT, i, (LPARAM)&rcItem))
+          continue;
+        if (rcItem.right <= rcClient.left || rcItem.left >= rcClient.right)
+          continue;
+
+        if (i == nItemSel)
+          nColor=UITC_TABACTIVE;
+        else if (i == nItemHot)
+          nColor=UITC_HOT;
+        else
+          nColor=UITC_TAB;
+        UIThemeFillRect(hDC, rcItem.left, rcItem.top, rcItem.right, rcItem.bottom, UITC_BORDER);
+        UIThemeFillRect(hDC, rcItem.left + 1, rcItem.top + 1, rcItem.right - 1, rcItem.bottom - 1, nColor);
+
+        wszItem[0]=L'\0';
+        tcItem.mask=TCIF_TEXT|TCIF_IMAGE;
+        tcItem.pszText=wszItem;
+        tcItem.cchTextMax=MAX_PATH;
+        tcItem.iImage=-1;
+        SendMessage(hWnd, TCM_GETITEMW, i, (LPARAM)&tcItem);
+
+        //Icon and text are centered
+        SetRectEmpty(&rcText);
+        DrawTextW(hDC, wszItem, -1, &rcText, DT_CALCRECT|DT_SINGLELINE);
+        nWidth=wszItem[0]?rcText.right:0;
+        if (hImageList && tcItem.iImage >= 0)
+          nWidth+=nImageWidth + (wszItem[0]?nGap:0);
+        x=max(rcItem.left + nGap, (rcItem.left + rcItem.right - nWidth) / 2);
+
+        if (hImageList && tcItem.iImage >= 0)
+        {
+          ImageList_Draw(hImageList, tcItem.iImage, hDC, x, (rcItem.top + rcItem.bottom - nImageHeight) / 2, ILD_TRANSPARENT);
+          x+=nImageWidth + nGap;
+        }
+        rcItem.left=x;
+        SetTextColor(hDC, UIThemeGetColor((i == nItemSel)?UITC_WINDOWTEXT:UITC_FACETEXT));
+        DrawTextW(hDC, wszItem, -1, &rcItem, DT_LEFT|DT_VCENTER|DT_SINGLELINE);
       }
 
       BitBlt(ps.hdc, 0, 0, rcClient.right, rcClient.bottom, hDC, 0, 0, SRCCOPY);

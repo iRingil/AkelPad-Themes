@@ -3968,6 +3968,7 @@ LRESULT CALLBACK MainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
       case AKDN_UITHEME:
       {
         InvalidateRect(hStatus, NULL, TRUE);
+        if (hTab) InvalidateRect(hTab, NULL, TRUE);
         return 0;
       }
 
@@ -7250,6 +7251,10 @@ LRESULT CALLBACK NewTabProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
   static int nDragItem;
   static int nDropItem;
   static int nMouseMove;
+  LRESULT lResult;
+
+  if (UIThemeTabMessages(hWnd, uMsg, wParam, lParam, &lResult))
+    return lResult;
 
   if (uMsg == WM_CONTEXTMENU)
   {
