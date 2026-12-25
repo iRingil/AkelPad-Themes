@@ -23,6 +23,7 @@
  * UIThemeGetArrowRect, UIThemeRecolorArrow, UIThemeGetBoxRect   *
  * UIThemeRecolorBoxes, UIThemeRedrawBoxes, UIThemeColorBoxProc  *
  * UIThemeColorProc, UIThemeRecolorSpin, UIThemeSpinProc         *
+ * UIThemeGripProc                                               *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
@@ -158,6 +159,7 @@ LRESULT CALLBACK UIThemeTabProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPar
 LRESULT CALLBACK UIThemeHotkeyProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 BOOL UIThemeRecolorSpin(DWORD *lpPixels, int nWidth, int nHeight);
 LRESULT CALLBACK UIThemeSpinProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+LRESULT CALLBACK UIThemeGripProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 void UIThemeSetListChecks(HWND hWnd);
 BOOL CALLBACK UIThemeEnumControlsProc(HWND hWnd, LPARAM lParam);
 void UIThemeSetDialog(HWND hDlg);
@@ -2539,6 +2541,38 @@ LRESULT CALLBACK UIThemeSpinProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPa
 
 /********************************************************************
  *
+ *  UIThemeGripProc
+ *
+ *Procedure of the size grip control. Such control is used in dialogs that are created by the system.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeGripProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  PAINTSTRUCT ps;
+  RECT rcClient;
+
+  if (uMsg == WM_PAINT && UIThemeIsDrawn())
+  {
+    if (BeginPaint(hWnd, &ps))
+    {
+      GetClientRect(hWnd, &rcClient);
+      FillRect(ps.hdc, &rcClient, hUIThemeFaceBrush);
+      UIThemeDrawGrip(ps.hdc, &rcClient);
+      EndPaint(hWnd, &ps);
+    }
+    return 0;
+  }
+  return UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+}
+
+/********************************************************************
+ *
  *  UIThemeSetListChecks
  *
  *Set check box images of the list according to the current theme.
@@ -2716,6 +2750,11 @@ BOOL CALLBACK UIThemeEnumControlsProc(HWND hWnd, LPARAM lParam)
   {
     UIThemeSetScroll(hWnd);
     UIThemeSubclass(hWnd, UIThemeSpinProc);
+  }
+  else if (!xstrcmpiW(wszClass, L"ScrollBar"))
+  {
+    if (GetWindowLongPtrW(hWnd, GWL_STYLE) & (SBS_SIZEBOX|SBS_SIZEGRIP))
+      UIThemeSubclass(hWnd, UIThemeGripProc);
   }
   else if (!xstrcmpiW(wszClass, L"#32770"))
   {

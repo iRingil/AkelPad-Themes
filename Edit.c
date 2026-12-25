@@ -15824,6 +15824,8 @@ int CALLBACK BrowseCallbackProc(HWND hWnd, UINT uMsg, LPARAM lParam, LPARAM lpDa
 {
   if (uMsg == BFFM_INITIALIZED)
   {
+    UIThemeSetDialog(hWnd);
+
     if (bOldWindows)
     {
       char szData[MAX_PATH];
