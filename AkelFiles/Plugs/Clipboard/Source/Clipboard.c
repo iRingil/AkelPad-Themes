@@ -70,6 +70,7 @@
 //Functions prototypes
 void CreateDock(HWND *hWndDock, DOCK **dkDock, BOOL bShow);
 void DestroyDock(HWND hWndDock, DWORD dwType);
+void SetDockTheme(HWND hDlg);
 BOOL CALLBACK DockDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK NewMainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
@@ -346,6 +347,29 @@ void DestroyDock(HWND hWndDock, DWORD dwType)
   SendMessage(hWndDock, WM_COMMAND, IDCANCEL, dwType);
 }
 
+void SetDockTheme(HWND hDlg)
+{
+  AECOLORS aec;
+
+  SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
+
+  //Old AkelPad version returns zero (UITT_STANDARD)
+  aec.dwFlags=AECLR_CARET|AECLR_BASICTEXT|AECLR_BASICBK|AECLR_SELTEXT|AECLR_SELBK|AECLR_ACTIVELINETEXT|AECLR_ACTIVELINEBK;
+  if (SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
+  {
+    aec.crCaret=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_WINDOWTEXT, 0);
+    aec.crBasicText=aec.crCaret;
+    aec.crBasicBk=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_WINDOW, 0);
+    aec.crSelText=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_SELECTIONTEXT, 0);
+    aec.crSelBk=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_SELECTION, 0);
+    aec.crActiveLineText=aec.crBasicText;
+    aec.crActiveLineBk=aec.crBasicBk;
+  }
+  else aec.dwFlags|=AECLR_DEFAULT;
+
+  SendDlgItemMessage(hDlg, IDC_CAPTURE, AEM_SETCOLORS, 0, (LPARAM)&aec);
+}
+
 BOOL CALLBACK DockDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
   static HWND hWndTitleText;
@@ -379,6 +403,7 @@ BOOL CALLBACK DockDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       SetWindowTextWide(hWndTitleText, L"Clipboard::Capture");
       SendMessage(hMainWnd, AKD_SETBUTTONDRAW, (WPARAM)hWndTitleClose, (LPARAM)&bd);
     }
+    SetDockTheme(hDlg);
 
     //View clipboard
     hWndNextViewer=SetClipboardViewer(hMainWnd);
@@ -523,6 +548,8 @@ BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     SendMessage(hWndHotkeyDelimSkip, HKM_SETHOTKEY, dwHotkeyDelimSkip, 0);
     SendMessage(hWndHotkeyDelimAsTab, HKM_SETHOTKEY, dwHotkeyDelimAsTab, 0);
     SendMessage(hWndHotkeyDelimAsIs, HKM_SETHOTKEY, dwHotkeyDelimAsIs, 0);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -743,6 +770,11 @@ LRESULT CALLBACK NewMainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
   }
 
   //Notifications
+  else if (uMsg == AKDN_UITHEME)
+  {
+    if (hWndCaptureDlg)
+      SetDockTheme(hWndCaptureDlg);
+  }
   else if (uMsg == AKDN_DOCK_RESIZE)
   {
     if (bInitCapture)
