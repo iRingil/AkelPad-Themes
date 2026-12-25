@@ -13826,7 +13826,22 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       if (bUIThemeChanged)
       {
         xstrcpynW(moCur.wszUITheme, lpUIThemeDlg?lpUIThemeDlg->wpName:L"", MAX_PATH);
-        UIThemeSet(hMainWnd, lpUIThemeDlg);
+
+        if (UIThemeSet(hMainWnd, lpUIThemeDlg))
+        {
+          FRAMEDATA *lpFrame;
+
+          //Window has one theme, so change colors of all documents
+          for (lpFrame=hFramesStack.first; lpFrame; lpFrame=lpFrame->next)
+          {
+            if (lpFrame != lpFrameCurrent)
+            {
+              xmemcpy(&lpFrame->aec, &lpFrameCurrent->aec, sizeof(AECOLORS));
+              SendToDoc(lpFrame->ei.hDocEdit, lpFrame->ei.hWndEdit, AEM_SETCOLORS, 0, (LPARAM)&lpFrame->aec);
+              SetBkImage(lpFrame, lpFrameCurrent->wszBkImageFile, lpFrameCurrent->nBkImageAlpha);
+            }
+          }
+        }
       }
 
       SaveThemes(moCur.nSaveSettings);
@@ -14113,7 +14128,7 @@ BOOL SetBkImage(FRAMEDATA *lpFrame, const wchar_t *wpFile, int nBkImageAlpha)
   }
   else lpFrame->hBkImageBitmap=NULL;
 
-  return (BOOL)SendMessage(lpFrame->ei.hWndEdit, AEM_SETBACKGROUNDIMAGE, (WPARAM)lpFrame->hBkImageBitmap, (LPARAM)lpFrame->nBkImageAlpha);
+  return (BOOL)SendToDoc(lpFrame->ei.hDocEdit, lpFrame->ei.hWndEdit, AEM_SETBACKGROUNDIMAGE, (WPARAM)lpFrame->hBkImageBitmap, (LPARAM)lpFrame->nBkImageAlpha);
 }
 
 HBITMAP LoadPictureFile(wchar_t *wpFile)
