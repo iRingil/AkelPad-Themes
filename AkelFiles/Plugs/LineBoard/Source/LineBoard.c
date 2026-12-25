@@ -95,23 +95,22 @@
 #define STRID_PREVBOOKMARK            22
 #define STRID_SAVEBOOKMARKS           23
 #define STRID_BOOKMARKCHARHEIGHT      24
-#define STRID_CODERTHEME              25
-#define STRID_LOADFIRST               26
-#define STRID_SETTINGS                27
-#define STRID_PLUGIN                  28
-#define STRID_OK                      29
-#define STRID_CANCEL                  30
+#define STRID_COLORSOURCE             25
+#define STRID_COLORSOURCE_THEME       26
+#define STRID_COLORSOURCE_CODER       27
+#define STRID_COLORSOURCE_OWN         28
+#define STRID_LOADFIRST               29
+#define STRID_SETTINGS                30
+#define STRID_PLUGIN                  31
+#define STRID_OK                      32
+#define STRID_CANCEL                  33
 
 #define AKDLL_FREEMESSAGELOOP (WM_USER + 50)
 
-//Default colors that replaced with colors of the window theme
-#define DEFCR_TEXT            RGB(0x00, 0x00, 0x00)
-#define DEFCR_BK              RGB(0xE8, 0xE4, 0xE0)
-#define DEFCR_BORDER          RGB(0x80, 0x80, 0x80)
-#define DEFCR_BOOKMARKTEXT    RGB(0x00, 0x00, 0x00)
-#define DEFCR_BOOKMARKBK      RGB(0xFF, 0xFF, 0xFF)
-#define DEFCR_BOOKMARKBORDER  RGB(0x00, 0x00, 0x00)
-#define DEFCR_RULERSCALE      RGB(0x80, 0x80, 0x80)
+//Source of the panel colors
+#define BCS_OWN    0  //Colors from the plugin settings.
+#define BCS_CODER  1  //Colors of the Coder theme. If it doesn't set them, then same as BCS_THEME.
+#define BCS_THEME  2  //Colors of the window theme. If it is standard, then same as BCS_OWN.
 
 #define OF_SETTINGS       0x1
 
@@ -245,7 +244,6 @@ void ShowBoookmarksMenu(WINDOWBOARD *lpBoard, int x, int y, BOOL bSettings);
 void SetEditRect(AEHDOC hDocEdit, HWND hWndEdit, int nNewWidth, int nOldWidth, int nNewHeight, int nOldHeight);
 HWND GetCurEdit();
 HWND GetFocusEdit();
-COLORREF GetThemeColor(COLORREF crColor, COLORREF crDefault, int nColor);
 void GetCoderColors(HWND hWnd);
 int GetMaxNumberWidth(HDC hDC, int *nNumberAverageWidth);
 void GetPosFromChar(HWND hWnd, INT_PTR nCharIndex, POINT *pt);
@@ -286,19 +284,19 @@ int nFileCmp=0;
 BOOL bShowBoard=TRUE;
 BOOL bRememberBookmarks=TRUE;
 BOOL bBookmarkCharHeight=FALSE;
-BOOL bCoderTheme=TRUE;
+int nColorSource=BCS_CODER;
 DWORD dwStatusPosType=0;
 STACKWINDOWBOARD hWindowStack={0};
 FRAMEDATA *lpFrameLostFocus=NULL;
-COLORREF crBoardText=DEFCR_TEXT;
-COLORREF crBoardBk=DEFCR_BK;
-COLORREF crBoardBorder=DEFCR_BORDER;
-COLORREF crBoardBookmarkText=DEFCR_BOOKMARKTEXT;
-COLORREF crBoardBookmarkBk=DEFCR_BOOKMARKBK;
-COLORREF crBoardBookmarkBorder=DEFCR_BOOKMARKBORDER;
+COLORREF crBoardText=RGB(0x00, 0x00, 0x00);
+COLORREF crBoardBk=RGB(0xE8, 0xE4, 0xE0);
+COLORREF crBoardBorder=RGB(0x80, 0x80, 0x80);
+COLORREF crBoardBookmarkText=RGB(0x00, 0x00, 0x00);
+COLORREF crBoardBookmarkBk=RGB(0xFF, 0xFF, 0xFF);
+COLORREF crBoardBookmarkBorder=RGB(0x00, 0x00, 0x00);
 COLORREF crBoardLineUnsaved=RGB(0xF8, 0xFB, 0x25); //RGB(0xFF, 0x00, 0x00);
 COLORREF crBoardLineSaved=RGB(0xA5, 0xF1, 0x2E);
-COLORREF crBoardRulerScale=DEFCR_RULERSCALE;
+COLORREF crBoardRulerScale=RGB(0x80, 0x80, 0x80);
 COLORREF crBoardRulerCaret=RGB(0xF8, 0xFB, 0x25);
 COLORREF crDrawBoardText;
 COLORREF crDrawBoardBk;
@@ -723,7 +721,9 @@ BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
   static HWND hWndPrevBookmark;
   static HWND hWndRememberBookmark;
   static HWND hWndBookmarkCharHeight;
-  static HWND hWndCoderTheme;
+  static HWND hWndColorSourceTheme;
+  static HWND hWndColorSourceCoder;
+  static HWND hWndColorSourceOwn;
   static COLORREF crBoardTextDlg;
   static COLORREF crBoardBkDlg;
   static COLORREF crBoardBorderDlg;
@@ -741,6 +741,8 @@ BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
   static int nRulerHeightDlg;
   static int nRulerCaretWidthDlg;
   static BOOL bShowBoardDlg;
+  static BOOL bOwnColorsDlg;
+  static int nColorSourceDlg;
 
   if (uMsg == WM_INITDIALOG)
   {
@@ -788,7 +790,9 @@ BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     hWndPrevBookmark=GetDlgItem(hDlg, IDC_PREVBOOKMARK);
     hWndRememberBookmark=GetDlgItem(hDlg, IDC_REMEMBERBOOKMARKS);
     hWndBookmarkCharHeight=GetDlgItem(hDlg, IDC_BOOKMARKCHARHEIGHT);
-    hWndCoderTheme=GetDlgItem(hDlg, IDC_CODERTHEME);
+    hWndColorSourceTheme=GetDlgItem(hDlg, IDC_COLORSOURCE_THEME);
+    hWndColorSourceCoder=GetDlgItem(hDlg, IDC_COLORSOURCE_CODER);
+    hWndColorSourceOwn=GetDlgItem(hDlg, IDC_COLORSOURCE_OWN);
 
     SetWindowTextWide(hDlg, wszPluginTitle);
     SetDlgItemTextWide(hDlg, IDC_PANEL_GROUP, GetLangStringW(wLangModule, STRID_PANEL));
@@ -815,7 +819,10 @@ BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     SetDlgItemTextWide(hDlg, IDC_PREVBOOKMARK_LABEL, GetLangStringW(wLangModule, STRID_PREVBOOKMARK));
     SetDlgItemTextWide(hDlg, IDC_REMEMBERBOOKMARKS, GetLangStringW(wLangModule, STRID_SAVEBOOKMARKS));
     SetDlgItemTextWide(hDlg, IDC_BOOKMARKCHARHEIGHT, GetLangStringW(wLangModule, STRID_BOOKMARKCHARHEIGHT));
-    SetDlgItemTextWide(hDlg, IDC_CODERTHEME, GetLangStringW(wLangModule, STRID_CODERTHEME));
+    SetDlgItemTextWide(hDlg, IDC_COLORSOURCE_GROUP, GetLangStringW(wLangModule, STRID_COLORSOURCE));
+    SetDlgItemTextWide(hDlg, IDC_COLORSOURCE_THEME, GetLangStringW(wLangModule, STRID_COLORSOURCE_THEME));
+    SetDlgItemTextWide(hDlg, IDC_COLORSOURCE_CODER, GetLangStringW(wLangModule, STRID_COLORSOURCE_CODER));
+    SetDlgItemTextWide(hDlg, IDC_COLORSOURCE_OWN, GetLangStringW(wLangModule, STRID_COLORSOURCE_OWN));
     SetDlgItemTextWide(hDlg, IDOK, GetLangStringW(wLangModule, STRID_OK));
     SetDlgItemTextWide(hDlg, IDCANCEL, GetLangStringW(wLangModule, STRID_CANCEL));
 
@@ -835,7 +842,12 @@ BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     if (bRulerEnable) SendMessage(hWndRulerEnable, BM_SETCHECK, BST_CHECKED, 0);
     if (bRememberBookmarks) SendMessage(hWndRememberBookmark, BM_SETCHECK, BST_CHECKED, 0);
     if (bBookmarkCharHeight) SendMessage(hWndBookmarkCharHeight, BM_SETCHECK, BST_CHECKED, 0);
-    if (bCoderTheme) SendMessage(hWndCoderTheme, BM_SETCHECK, BST_CHECKED, 0);
+    if (nColorSource == BCS_THEME)
+      SendMessage(hWndColorSourceTheme, BM_SETCHECK, BST_CHECKED, 0);
+    else if (nColorSource == BCS_CODER)
+      SendMessage(hWndColorSourceCoder, BM_SETCHECK, BST_CHECKED, 0);
+    else
+      SendMessage(hWndColorSourceOwn, BM_SETCHECK, BST_CHECKED, 0);
 
     InitMain();
     SendMessage(hWndSetBookmark, HKM_SETHOTKEY, dwSetBookmark, 0);
@@ -870,6 +882,8 @@ BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     bRulerEnableDlg=bRulerEnable;
     nRulerHeightDlg=nRulerHeight;
     nRulerCaretWidthDlg=nRulerCaretWidth;
+    nColorSourceDlg=nColorSource;
+    bOwnColorsDlg=TRUE;
 
     PostMessage(hDlg, WM_COMMAND, IDC_SHOWBOARD, 0);
 
@@ -887,32 +901,32 @@ BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     if (wParam == IDC_TEXTCOLOR_BUTTON)
     {
-      if (bShowBoardDlg)
+      if (bShowBoardDlg && bOwnColorsDlg)
         dwColor=crBoardTextDlg;
     }
     else if (wParam == IDC_BACKGROUNDCOLOR_BUTTON)
     {
-      if (bShowBoardDlg)
+      if (bShowBoardDlg && bOwnColorsDlg)
         dwColor=crBoardBkDlg;
     }
     else if (wParam == IDC_BORDERCOLOR_BUTTON)
     {
-      if (bShowBoardDlg)
+      if (bShowBoardDlg && bOwnColorsDlg)
         dwColor=crBoardBorderDlg;
     }
     else if (wParam == IDC_BOOKMARKTEXTCOLOR_BUTTON)
     {
-      if (bShowBoardDlg)
+      if (bShowBoardDlg && bOwnColorsDlg)
         dwColor=crBoardBookmarkTextDlg;
     }
     else if (wParam == IDC_BOOKMARKBACKGROUNDCOLOR_BUTTON)
     {
-      if (bShowBoardDlg)
+      if (bShowBoardDlg && bOwnColorsDlg)
         dwColor=crBoardBookmarkBkDlg;
     }
     else if (wParam == IDC_BOOKMARKBORDERCOLOR_BUTTON)
     {
-      if (bShowBoardDlg)
+      if (bShowBoardDlg && bOwnColorsDlg)
         dwColor=crBoardBookmarkBorderDlg;
     }
     else if (wParam == IDC_LINEUNSAVEDCOLOR_BUTTON)
@@ -927,7 +941,7 @@ BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     }
     else if (wParam == IDC_RULERSCALECOLOR_BUTTON)
     {
-      if (bShowBoardDlg && bRulerEnableDlg && nRulerHeightDlg)
+      if (bShowBoardDlg && bOwnColorsDlg && bRulerEnableDlg && nRulerHeightDlg)
         dwColor=crBoardRulerScaleDlg;
     }
     else if (wParam == IDC_RULERCARETCOLOR_BUTTON)
@@ -950,18 +964,20 @@ BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     if (LOWORD(wParam) == IDC_SHOWBOARD)
     {
       bShowBoardDlg=(BOOL)SendMessage(hWndShowBoard, BM_GETCHECK, 0, 0);
-      EnableWindow(hWndTextColorButton, bShowBoardDlg);
-      EnableWindow(hWndTextColorLabel, bShowBoardDlg);
-      EnableWindow(hWndBackgroundColorButton, bShowBoardDlg);
-      EnableWindow(hWndBackgroundColorLabel, bShowBoardDlg);
-      EnableWindow(hWndBorderColorButton, bShowBoardDlg);
-      EnableWindow(hWndBorderColorLabel, bShowBoardDlg);
-      EnableWindow(hWndBookmarkTextColorButton, bShowBoardDlg);
-      EnableWindow(hWndBookmarkTextColorLabel, bShowBoardDlg);
-      EnableWindow(hWndBookmarkBackgroundColorButton, bShowBoardDlg);
-      EnableWindow(hWndBookmarkBackgroundColorLabel, bShowBoardDlg);
-      EnableWindow(hWndBookmarkBorderColorButton, bShowBoardDlg);
-      EnableWindow(hWndBookmarkBorderColorLabel, bShowBoardDlg);
+      //Own colors are also used in standard window theme
+      bOwnColorsDlg=(nColorSourceDlg == BCS_OWN || SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) == UITT_STANDARD);
+      EnableWindow(hWndTextColorButton, bShowBoardDlg && bOwnColorsDlg);
+      EnableWindow(hWndTextColorLabel, bShowBoardDlg && bOwnColorsDlg);
+      EnableWindow(hWndBackgroundColorButton, bShowBoardDlg && bOwnColorsDlg);
+      EnableWindow(hWndBackgroundColorLabel, bShowBoardDlg && bOwnColorsDlg);
+      EnableWindow(hWndBorderColorButton, bShowBoardDlg && bOwnColorsDlg);
+      EnableWindow(hWndBorderColorLabel, bShowBoardDlg && bOwnColorsDlg);
+      EnableWindow(hWndBookmarkTextColorButton, bShowBoardDlg && bOwnColorsDlg);
+      EnableWindow(hWndBookmarkTextColorLabel, bShowBoardDlg && bOwnColorsDlg);
+      EnableWindow(hWndBookmarkBackgroundColorButton, bShowBoardDlg && bOwnColorsDlg);
+      EnableWindow(hWndBookmarkBackgroundColorLabel, bShowBoardDlg && bOwnColorsDlg);
+      EnableWindow(hWndBookmarkBorderColorButton, bShowBoardDlg && bOwnColorsDlg);
+      EnableWindow(hWndBookmarkBorderColorLabel, bShowBoardDlg && bOwnColorsDlg);
       EnableWindow(hWndLineUnsavedColorCheck, bShowBoardDlg);
       EnableWindow(hWndLineUnsavedColorButton, (bShowBoardDlg && bLineUnsavedEnableDlg && nLineModificationWidthDlg));
       EnableWindow(hWndLineUnsavedColorLabel, (bShowBoardDlg && bLineUnsavedEnableDlg && nLineModificationWidthDlg));
@@ -971,8 +987,8 @@ BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       EnableWindow(hWndLineModificationWidthLabel, bShowBoardDlg);
       EnableWindow(hWndLineModificationWidthEdit, bShowBoardDlg);
       EnableWindow(hWndLineModificationWidthSpin, bShowBoardDlg);
-      EnableWindow(hWndRulerScaleColorButton, (bShowBoardDlg && bRulerEnableDlg && nRulerHeightDlg));
-      EnableWindow(hWndRulerScaleColorLabel, (bShowBoardDlg && bRulerEnableDlg && nRulerHeightDlg));
+      EnableWindow(hWndRulerScaleColorButton, (bShowBoardDlg && bOwnColorsDlg && bRulerEnableDlg && nRulerHeightDlg));
+      EnableWindow(hWndRulerScaleColorLabel, (bShowBoardDlg && bOwnColorsDlg && bRulerEnableDlg && nRulerHeightDlg));
       EnableWindow(hWndRulerCaretColorButton, (bShowBoardDlg && bRulerEnableDlg && nRulerHeightDlg && nRulerCaretWidthDlg));
       EnableWindow(hWndRulerCaretColorLabel, (bShowBoardDlg && bRulerEnableDlg && nRulerHeightDlg && nRulerCaretWidthDlg));
       EnableWindow(hWndRulerEnable, bShowBoardDlg);
@@ -982,6 +998,18 @@ BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       EnableWindow(hWndRulerCaretWidthEdit, bShowBoardDlg && bRulerEnableDlg && nRulerHeightDlg);
       EnableWindow(hWndRulerCaretWidthSpin, bShowBoardDlg && bRulerEnableDlg && nRulerHeightDlg);
       InvalidateRect(hDlg, NULL, FALSE);
+    }
+    else if (LOWORD(wParam) == IDC_COLORSOURCE_THEME ||
+             LOWORD(wParam) == IDC_COLORSOURCE_CODER ||
+             LOWORD(wParam) == IDC_COLORSOURCE_OWN)
+    {
+      if (SendMessage(hWndColorSourceTheme, BM_GETCHECK, 0, 0) == BST_CHECKED)
+        nColorSourceDlg=BCS_THEME;
+      else if (SendMessage(hWndColorSourceCoder, BM_GETCHECK, 0, 0) == BST_CHECKED)
+        nColorSourceDlg=BCS_CODER;
+      else
+        nColorSourceDlg=BCS_OWN;
+      PostMessage(hDlg, WM_COMMAND, IDC_SHOWBOARD, 0);
     }
     else if (LOWORD(wParam) == IDC_LINEUNSAVEDCOLOR_CHECK)
     {
@@ -1160,7 +1188,7 @@ BOOL CALLBACK SetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       }
       bRememberBookmarks=(BOOL)SendMessage(hWndRememberBookmark, BM_GETCHECK, 0, 0);
       bBookmarkCharHeight=(BOOL)SendMessage(hWndBookmarkCharHeight, BM_GETCHECK, 0, 0);
-      bCoderTheme=(BOOL)SendMessage(hWndCoderTheme, BM_GETCHECK, 0, 0);
+      nColorSource=nColorSourceDlg;
 
       SaveOptions(OF_SETTINGS);
       dwSaveFlags=0;
@@ -2945,14 +2973,6 @@ HWND GetFocusEdit()
   return GetCurEdit();
 }
 
-COLORREF GetThemeColor(COLORREF crColor, COLORREF crDefault, int nColor)
-{
-  //Colors changed by user are not replaced
-  if (crColor == crDefault)
-    return (COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, nColor, 0);
-  return crColor;
-}
-
 void GetCoderColors(HWND hWnd)
 {
   //Default colors
@@ -2968,18 +2988,18 @@ void GetCoderColors(HWND hWnd)
   crDrawBoardRulerScale=crBoardRulerScale;
 
   //Window theme. Old AkelPad version returns zero (UITT_STANDARD).
-  if (SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
+  if (nColorSource != BCS_OWN && SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
   {
-    crDrawBoardText=GetThemeColor(crBoardText, DEFCR_TEXT, UITC_FACETEXT);
-    crDrawBoardBk=GetThemeColor(crBoardBk, DEFCR_BK, UITC_FACE);
-    crDrawBoardBorder=GetThemeColor(crBoardBorder, DEFCR_BORDER, UITC_BORDER);
-    crDrawBoardBookmarkText=GetThemeColor(crBoardBookmarkText, DEFCR_BOOKMARKTEXT, UITC_SELECTIONTEXT);
-    crDrawBoardBookmarkBk=GetThemeColor(crBoardBookmarkBk, DEFCR_BOOKMARKBK, UITC_SELECTION);
-    crDrawBoardBookmarkBorder=GetThemeColor(crBoardBookmarkBorder, DEFCR_BOOKMARKBORDER, UITC_BORDER);
-    crDrawBoardRulerScale=GetThemeColor(crBoardRulerScale, DEFCR_RULERSCALE, UITC_GRAYTEXT);
+    crDrawBoardText=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_FACETEXT, 0);
+    crDrawBoardBk=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_FACE, 0);
+    crDrawBoardBorder=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_BORDER, 0);
+    crDrawBoardBookmarkText=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_SELECTIONTEXT, 0);
+    crDrawBoardBookmarkBk=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_SELECTION, 0);
+    crDrawBoardBookmarkBorder=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_BORDER, 0);
+    crDrawBoardRulerScale=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_GRAYTEXT, 0);
   }
 
-  if (bCoderTheme)
+  if (nColorSource == BCS_CODER)
   {
     PLUGINFUNCTION *pfCoder;
     PLUGINCALLSENDW pcs;
@@ -3149,7 +3169,7 @@ void ReadOptions(DWORD dwFlags)
     WideOption(hOptions, L"PrevBookmark", PO_DWORD, (LPBYTE)&dwPrevBookmark, sizeof(DWORD));
     WideOption(hOptions, L"RememberBookmarks", PO_DWORD, (LPBYTE)&bRememberBookmarks, sizeof(DWORD));
     WideOption(hOptions, L"BookmarkCharHeight", PO_DWORD, (LPBYTE)&bBookmarkCharHeight, sizeof(DWORD));
-    WideOption(hOptions, L"CoderTheme", PO_DWORD, (LPBYTE)&bCoderTheme, sizeof(DWORD));
+    WideOption(hOptions, L"CoderTheme", PO_DWORD, (LPBYTE)&nColorSource, sizeof(DWORD));
 
     SendMessage(hMainWnd, AKD_ENDOPTIONS, (WPARAM)hOptions, 0);
   }
@@ -3188,7 +3208,7 @@ void SaveOptions(DWORD dwFlags)
       WideOption(hOptions, L"PrevBookmark", PO_DWORD, (LPBYTE)&dwPrevBookmark, sizeof(DWORD));
       WideOption(hOptions, L"RememberBookmarks", PO_DWORD, (LPBYTE)&bRememberBookmarks, sizeof(DWORD));
       WideOption(hOptions, L"BookmarkCharHeight", PO_DWORD, (LPBYTE)&bBookmarkCharHeight, sizeof(DWORD));
-      WideOption(hOptions, L"CoderTheme", PO_DWORD, (LPBYTE)&bCoderTheme, sizeof(DWORD));
+      WideOption(hOptions, L"CoderTheme", PO_DWORD, (LPBYTE)&nColorSource, sizeof(DWORD));
     }
 
     SendMessage(hMainWnd, AKD_ENDOPTIONS, (WPARAM)hOptions, 0);
@@ -3255,8 +3275,14 @@ const wchar_t* GetLangStringW(LANGID wLangID, int nStringID)
       return L"\x0417\x0430\x043F\x043E\x043C\x0438\x043D\x0430\x0442\x044C\x0020\x0437\x0430\x043A\x043B\x0430\x0434\x043A\x0438";
     if (nStringID == STRID_BOOKMARKCHARHEIGHT)
       return L"\x0417\x0430\x043A\x043B\x0430\x0434\x043A\x0430\x0020\x043D\x0430\x0020\x0432\x044B\x0441\x043E\x0442\x0443\x0020\x0441\x0438\x043C\x0432\x043E\x043B\x0430";
-    if (nStringID == STRID_CODERTHEME)
-      return L"\x0418\x0441\x043F\x043E\x043B\x044C\x0437\x043E\x0432\x0430\x0442\x044C\x0020\x0442\x0435\x043C\x044B Coder";
+    if (nStringID == STRID_COLORSOURCE)
+      return L"\x0426\x0432\x0435\x0442\x0430 \x043F\x0430\x043D\x0435\x043B\x0438";
+    if (nStringID == STRID_COLORSOURCE_THEME)
+      return L"\x0422\x0435\x043C\x0430 \x043E\x043A\x043D\x0430";
+    if (nStringID == STRID_COLORSOURCE_CODER)
+      return L"\x0422\x0435\x043C\x0430 Coder";
+    if (nStringID == STRID_COLORSOURCE_OWN)
+      return L"\x0421\x0432\x043E\x0438 \x0446\x0432\x0435\x0442\x0430";
     if (nStringID == STRID_LOADFIRST)
       return L"\x0417\x0430\x0433\x0440\x0443\x0437\x0438\x0442\x0435\x0020\x0441\x043F\x0435\x0440\x0432\x0430 %s.";
     if (nStringID == STRID_SETTINGS)
@@ -3318,8 +3344,14 @@ const wchar_t* GetLangStringW(LANGID wLangID, int nStringID)
       return L"Remember bookmarks";
     if (nStringID == STRID_BOOKMARKCHARHEIGHT)
       return L"Bookmark character height";
-    if (nStringID == STRID_CODERTHEME)
-      return L"Use Coder themes";
+    if (nStringID == STRID_COLORSOURCE)
+      return L"Panel colors";
+    if (nStringID == STRID_COLORSOURCE_THEME)
+      return L"Window theme";
+    if (nStringID == STRID_COLORSOURCE_CODER)
+      return L"Coder theme";
+    if (nStringID == STRID_COLORSOURCE_OWN)
+      return L"Own colors";
     if (nStringID == STRID_LOADFIRST)
       return L"Load %s first.";
     if (nStringID == STRID_SETTINGS)

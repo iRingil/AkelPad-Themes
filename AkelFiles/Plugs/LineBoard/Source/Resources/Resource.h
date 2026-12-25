@@ -54,7 +54,10 @@
 #define IDC_BOOKMARKLIST                1148
 #define IDC_REMEMBERBOOKMARKS           1149
 #define IDC_BOOKMARKCHARHEIGHT          1150
-#define IDC_CODERTHEME                  1151
+#define IDC_COLORSOURCE_GROUP           1151
+#define IDC_COLORSOURCE_THEME           1152
+#define IDC_COLORSOURCE_CODER           1153
+#define IDC_COLORSOURCE_OWN             1154
 #define IDC_STATIC                      -1
 
 // Next default values for new objects
