@@ -2275,6 +2275,16 @@ LRESULT CALLBACK NewMainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
   {
     NewMainProcData->NextProc(hWnd, uMsg, wParam, lParam);
   }
+  else if (uMsg == AKDN_UITHEME)
+  {
+    if (SwitchDefaultVarTheme())
+    {
+      GetVarThemeGlobals(lpVarThemeActive);
+      SaveOptions(OF_GENERAL_ACTIVETHEME);
+      SaveCache(dwSaveCache);
+      ClearCache(FALSE);
+    }
+  }
 
   if (ParentMessages(hWnd, uMsg, wParam, lParam, &lResult))
     return lResult;
@@ -4621,6 +4631,7 @@ void StackFreeVarThemes(STACKVARTHEME *hStack)
 void AddInternalVarThemes(STACKVARTHEME *hStack)
 {
   const wchar_t *lpThemes[][2]={{L"Default", TXT_DEFAULT_VARTHEME},
+                                {L"Default Dark", TXT_DEFAULTDARK_VARTHEME},
                                 {L"Active4D", TXT_ACTIVE4D_VARTHEME},
                                 {L"Bespin", TXT_BESPIN_VARTHEME},
                                 {L"Cobalt", TXT_COBALT_VARTHEME},
@@ -4666,6 +4677,31 @@ VARTHEME* RequestVarTheme(STACKVARTHEME *hStack, const wchar_t *wpVarThemeName)
     }
   }
   return NULL;
+}
+
+//Choose default variable theme that suits window theme. Other themes aren't changed.
+BOOL SwitchDefaultVarTheme()
+{
+  VARTHEME *lpVarTheme;
+
+  if (lpVarThemeActive)
+  {
+    if (!xstrcmpiW(lpVarThemeActive->wszVarThemeName, L"Default") ||
+        !xstrcmpiW(lpVarThemeActive->wszVarThemeName, L"Default Dark"))
+    {
+      if (SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) == UITT_DARK)
+        lpVarTheme=RequestVarTheme(&hVarThemesStack, L"Default Dark");
+      else
+        lpVarTheme=RequestVarTheme(&hVarThemesStack, L"Default");
+
+      if (lpVarTheme && lpVarTheme != lpVarThemeActive)
+      {
+        lpVarThemeActive=lpVarTheme;
+        return TRUE;
+      }
+    }
+  }
+  return FALSE;
 }
 
 void GetVarThemeGlobals(VARTHEME *lpVarTheme)
@@ -6708,6 +6744,7 @@ void InitCommon(PLUGINDATA *pd)
   ReadOptions(OF_GENERAL_ALLTHEMES|OF_GENERAL_THEMELINK|OF_GENERAL_SETTINGS|OF_HIGHLIGHT|OF_CODEFOLD|OF_AUTOCOMPLETE);
   if (!lpVarThemeActive)
     lpVarThemeActive=RequestVarTheme(&hVarThemesStack, L"Default");
+  SwitchDefaultVarTheme();
   GetVarThemeGlobals(lpVarThemeActive);
 }
 

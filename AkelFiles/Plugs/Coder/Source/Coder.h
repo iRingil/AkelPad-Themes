@@ -484,6 +484,7 @@ void StackDeleteVarTheme(STACKVARTHEME *hStack, VARTHEME *lpVarTheme);
 void StackFreeVarThemes(STACKVARTHEME *hStack);
 void AddInternalVarThemes(STACKVARTHEME *hStack);
 VARTHEME* RequestVarTheme(STACKVARTHEME *hStack, const wchar_t *wpVarThemeName);
+BOOL SwitchDefaultVarTheme();
 void GetVarThemeGlobals(VARTHEME *lpVarTheme);
 int FillVarThemeList(HWND hWnd, VARTHEME *lpVarTheme);
 LPARAM ListViewItemParam(HWND hWnd, int nItem);
@@ -679,6 +680,87 @@ L"Sessions_ListTextColor 0\r\
 Sessions_ListBkColor 0\r"
 
 #define TXT_DEFAULT_VARTHEME (TXT_DEFAULT_VARTHEME_BASIC TXT_DEFAULT_VARTHEME_HIGHLIGHT TXT_DEFAULT_VARTHEME_CODEFOLD TXT_DEFAULT_VARTHEME_AUTOCOMPLETE TXT_DEFAULT_VARTHEME_LINEBOARD TXT_DEFAULT_VARTHEME_SPECIALCHAR TXT_DEFAULT_VARTHEME_SESSIONS)
+
+//Default variable theme for dark window theme
+#define TXT_DEFAULTDARK_VARTHEME_BASIC \
+L"STR #BFBFBF\r\
+COMM #98CD98\r\
+VAR #F4AFAF\r\
+DEL1 #FFA8BE\r\
+DEL2 0\r\
+TYPE #8FC3FF\r\
+OP #BBB8FF\r\
+TAG #BBB8FF\r\
+ATTR #7ADD72\r\
+IF #7ADD72\r\
+AREA #FFAD5C\r\
+NUM #FFAD5C\r"
+
+#define TXT_DEFAULTDARK_VARTHEME_HIGHLIGHT \
+L"HighLight_FontStyle 0\r\
+HighLight_FontSize 0\r\
+HighLight_FaceName \"\"\r\
+HighLight_BasicTextColor 0\r\
+HighLight_BasicBkColor 0\r\
+HighLight_SelTextColor 0\r\
+HighLight_SelBkColor 0\r\
+HighLight_LineTextColor 0\r\
+HighLight_LineBkColor 0\r\
+HighLight_LineBorderColor 0\r\
+HighLight_AltTextColor 0\r\
+HighLight_AltBkColor 0\r\
+HighLight_AltBorderColor 0\r\
+HighLight_ColumnColor 0\r\
+HighLight_MarkerColor 0\r\
+HighLight_CaretColor 0\r\
+HighLight_UrlColor 0\r\
+HighLight_ActiveUrlColor 0\r\
+HighLight_VisitUrlColor 0\r\
+HighLight_BkImageFile \"\"\r\
+HighLight_BkImageAlpha 128\r\
+HighLight_AutoMarkFlags 1\r\
+HighLight_AutoMarkFontStyle 0\r\
+HighLight_AutoMarkTextColor #FFFFFF\r\
+HighLight_AutoMarkBkColor #2F6B2F\r"
+
+#define TXT_DEFAULTDARK_VARTHEME_CODEFOLD \
+L"CodeFold_PanelFirstBkColor #2A2A2A\r\
+CodeFold_PanelSecondBkColor #363636\r\
+CodeFold_PanelNormalFoldColor #A0A0A0\r\
+CodeFold_PanelActiveFoldColor #7EBCF2\r\
+CodeFold_PanelNormalNodeOpenBkColor 0\r\
+CodeFold_PanelNormalNodeCloseBkColor 0\r\
+CodeFold_PanelActiveNodeOpenBkColor 0\r\
+CodeFold_PanelActiveNodeCloseBkColor 0\r\
+CodeFold_PanelNormalNodeOpenSignColor 0\r\
+CodeFold_PanelNormalNodeCloseSignColor 0\r\
+CodeFold_PanelActiveNodeOpenSignColor 0\r\
+CodeFold_PanelActiveNodeCloseSignColor 0\r\
+CodeFold_ListTextColor #E0E0E0\r\
+CodeFold_ListBkColor #2A2A2A\r\
+CodeFold_TagMarkFlags 0\r\
+CodeFold_TagMarkFontStyle 2\r\
+CodeFold_TagMarkTextColor 0\r\
+CodeFold_TagMarkBkColor #4A3566\r"
+
+#define TXT_DEFAULTDARK_VARTHEME_AUTOCOMPLETE \
+L"AutoComplete_ListFontStyle 0\r\
+AutoComplete_ListFontSize 0\r\
+AutoComplete_ListFaceName \"\"\r\
+AutoComplete_ListLineGap 0\r\
+AutoComplete_ListBlockIcon \"\"\r\
+AutoComplete_ListBlockIconMargins 0;1\r\
+AutoComplete_ListHlBaseIcon \"\"\r\
+AutoComplete_ListHlBaseIconMargins 0;1\r\
+AutoComplete_ListDocWordIcon \"\"\r\
+AutoComplete_ListDocWordIconMargins 0;1\r\
+AutoComplete_ListBasicTextColor #E0E0E0\r\
+AutoComplete_ListBasicBkColor #2A2A2A\r\
+AutoComplete_ListSelTextColor #FFFFFF\r\
+AutoComplete_ListSelBkColor #2D5C8C\r\
+AutoComplete_Indent \"  \"\r"
+
+#define TXT_DEFAULTDARK_VARTHEME (TXT_DEFAULTDARK_VARTHEME_BASIC TXT_DEFAULTDARK_VARTHEME_HIGHLIGHT TXT_DEFAULTDARK_VARTHEME_CODEFOLD TXT_DEFAULTDARK_VARTHEME_AUTOCOMPLETE TXT_DEFAULT_VARTHEME_LINEBOARD TXT_DEFAULT_VARTHEME_SPECIALCHAR TXT_DEFAULT_VARTHEME_SESSIONS)
 
 //Active4D variable theme
 #define TXT_ACTIVE4D_VARTHEME_BASIC \
