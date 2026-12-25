@@ -1166,6 +1166,13 @@ LRESULT CALLBACK UIThemeDialogProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
     }
     else if (uMsg == WM_CTLCOLOREDIT || uMsg == WM_CTLCOLORLISTBOX)
     {
+      LRESULT lResult;
+
+      //Dialog can set its own colors
+      lResult=UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+      if (lResult && lResult != (LRESULT)GetSysColorBrush(COLOR_WINDOW))
+        return lResult;
+
       SetTextColor((HDC)wParam, UIThemeGetColor(UITC_WINDOWTEXT));
       SetBkColor((HDC)wParam, UIThemeGetColor(UITC_WINDOW));
       return (LRESULT)hUIThemeWindowBrush;
