@@ -825,9 +825,6 @@ LRESULT CALLBACK MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       hFontEdit=(HFONT)SendMessage(hMainWnd, AKD_GETFONT, (WPARAM)NULL, (LPARAM)NULL);
       SendMessage(hWndItemsList, WM_SETFONT, (WPARAM)hFontEdit, FALSE);
     }
-    SetListColors(NULL, hWndItemsList);
-
-    ImageList_SetBkColor(hImageList, (COLORREF)SendMessage(hWndItemsList, TVM_GETBKCOLOR, 0, 0));
     SendMessage(hWndItemsList, TVM_SETIMAGELIST, TVSIL_NORMAL, (LPARAM)hImageList);
 
     //Items list can accept Drag'n'Drop
@@ -839,6 +836,9 @@ LRESULT CALLBACK MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     if (nDialogType == DLGT_MODELESS)
       SendMessage(hMainWnd, AKD_SETMODELESS, (WPARAM)hDlg, MLA_ADD);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
+    SetListColors(NULL, hWndItemsList);
   }
   else if (uMsg == AKDLL_SETUP)
   {
@@ -973,7 +973,11 @@ LRESULT CALLBACK MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
           {
             if (siDraggingCursor && siDraggingCursor == (SESSIONITEM *)lptvcd->nmcd.lItemlParam)
             {
-              lptvcd->clrTextBk=AE_ColorBrightness(GetSysColor(COLOR_HIGHLIGHT), 80);
+              //Old AkelPad version returns zero (UITT_STANDARD)
+              if (SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
+                lptvcd->clrTextBk=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_HOT, 0);
+              else
+                lptvcd->clrTextBk=AE_ColorBrightness(GetSysColor(COLOR_HIGHLIGHT), 80);
             }
           }
           lResult=CDRF_DODEFAULT;
@@ -1912,6 +1916,8 @@ BOOL CALLBACK InputBoxDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam
       }
       else SetWindowTextWide(hWndInputBox, lpVirtualSession->wszSessionName);
     }
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -1980,6 +1986,8 @@ BOOL CALLBACK ItemEditDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam
       EnableWindow(hWndFileLabel, FALSE);
       EnableWindow(hWndFile, FALSE);
     }
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -2142,6 +2150,8 @@ BOOL CALLBACK SettingsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam
 
     PostMessage(hDlg, WM_COMMAND, IDC_SETTINGS_OPENONSTART, 0);
     PostMessage(hDlg, WM_COMMAND, IDC_SETTINGS_SAVEONEXIT, 0);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -2202,12 +2212,7 @@ BOOL CALLBACK SettingsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam
       if (nState != bCoderTheme)
       {
         bCoderTheme=nState;
-        if (!bCoderTheme)
-        {
-          SendMessage(hWndItemsList, TVM_SETTEXTCOLOR, 0, (LPARAM)(DWORD)-1);
-          SendMessage(hWndItemsList, TVM_SETBKCOLOR, 0, (LPARAM)(DWORD)-1);
-        }
-        else SetListColors(NULL, hWndItemsList);
+        SetListColors(NULL, hWndItemsList);
       }
 
       //Dialog type
@@ -2636,6 +2641,14 @@ LRESULT CALLBACK NewMainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
       bSessionsDockWaitResize=FALSE;
       ShowWindow(hWndDockDlg, SW_SHOW);
       dkSessionsDlg->dwFlags&=~DKF_HIDDEN;
+    }
+  }
+  else if (uMsg == AKDN_UITHEME)
+  {
+    if (hWndMainDlg)
+    {
+      SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hWndMainDlg, 0);
+      SetListColors(NULL, hWndItemsList);
     }
   }
   else if (uMsg == AKDN_DLLCODER)
@@ -4483,14 +4496,22 @@ void GetCoderColors(HWND hWnd)
 
 void SetListColors(HWND hWndEdit, HWND hWndList)
 {
-  if (bCoderTheme && hWndList)
+  if (hWndList)
   {
     if (!hWndEdit) hWndEdit=(HWND)SendMessage(hMainWnd, AKD_GETFRAMEINFO, FI_WNDEDIT, 0);
     GetCoderColors(hWndEdit);
+    if (SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
+    {
+      if (crListTextColor == (COLORREF)-1)
+        crListTextColor=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_WINDOWTEXT, 0);
+      if (crListBkColor == (COLORREF)-1)
+        crListBkColor=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_WINDOW, 0);
+    }
     if ((DWORD)SendMessage(hWndList, TVM_GETTEXTCOLOR, 0, 0) != crListTextColor)
       SendMessage(hWndList, TVM_SETTEXTCOLOR, 0, (LPARAM)crListTextColor);
     if ((DWORD)SendMessage(hWndList, TVM_GETBKCOLOR, 0, 0) != crListBkColor)
       SendMessage(hWndList, TVM_SETBKCOLOR, 0, (LPARAM)crListBkColor);
+    ImageList_SetBkColor(hImageList, crListBkColor);
   }
 }
 
