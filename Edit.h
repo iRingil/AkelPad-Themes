@@ -988,6 +988,7 @@ void FillComboboxThemes(HWND hWnd);
 COLORTHEME* StackThemeAdd(STACKCOLORTHEME *hStack, const wchar_t *wpName, AECOLORS *aec, const wchar_t *wpFile, int nBkImageAlpha, int nIndex);
 COLORTHEME* StackThemeGetByName(STACKCOLORTHEME *hStack, const wchar_t *wpName);
 COLORTHEME* StackThemeGetByData(STACKCOLORTHEME *hStack, AECOLORS *aec, const wchar_t *wpBkImageFile, int nBkImageAlpha);
+void SetFrameScrollTheme(FRAMEDATA *lpFrame);
 BOOL StackThemeIsBuiltIn(COLORTHEME *ctElement);
 void StackThemeDelete(STACKCOLORTHEME *hStack, COLORTHEME *ctElement);
 void StackThemeFree(STACKCOLORTHEME *hStack);

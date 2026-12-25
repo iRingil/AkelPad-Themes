@@ -445,6 +445,8 @@ HANDLE CreateEditWindow(HWND hWndParent, HWND hWndEditPMDI)
       }
       lpOldEditProc=(WNDPROC)GetWindowLongPtrWide((HWND)hResult, GWLP_WNDPROC);
       SetWindowLongPtrWide((HWND)hResult, GWLP_WNDPROC, (UINT_PTR)CommonEditProc);
+      if (UIThemeGetCurrent())
+        UIThemeSetScroll((HWND)hResult);
 
       //if (hWndParent == hMainWnd)
       //{
@@ -13893,6 +13895,18 @@ COLORTHEME* StackThemeGetByData(STACKCOLORTHEME *hStack, AECOLORS *aec, const wc
       return ctElement;
   }
   return NULL;
+}
+
+void SetFrameScrollTheme(FRAMEDATA *lpFrame)
+{
+  if (lpFrame->ei.hWndMaster)
+  {
+    UIThemeSetScroll(lpFrame->ei.hWndMaster);
+    UIThemeSetScroll(lpFrame->ei.hWndClone1);
+    UIThemeSetScroll(lpFrame->ei.hWndClone2);
+    UIThemeSetScroll(lpFrame->ei.hWndClone3);
+  }
+  else UIThemeSetScroll(lpFrame->ei.hWndEdit);
 }
 
 BOOL StackThemeIsBuiltIn(COLORTHEME *ctElement)

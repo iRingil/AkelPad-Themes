@@ -7,6 +7,7 @@
  * UIThemeGetType, UIThemeGetColor, UIThemeSet, UIThemeApply     *
  * UIThemeDrawMenuBitmap, UIThemeMessages, UIThemeIsDrawn        *
  * UIThemeFillRect, UIThemeStatusMessages, UIThemeTabMessages    *
+ * UIThemeSetScroll, UIThemeDrawEdge                             *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
@@ -63,6 +64,8 @@ BOOL UIThemeIsDrawn();
 void UIThemeFillRect(HDC hDC, int nLeft, int nTop, int nRight, int nBottom, int nColor);
 BOOL UIThemeStatusMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT *lResult);
 BOOL UIThemeTabMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT *lResult);
+void UIThemeSetScroll(HWND hWnd);
+void UIThemeDrawEdge(HWND hWnd);
 
 #endif //_THEMEFUNC_H_
 
@@ -198,6 +201,7 @@ static BOOL bUIThemeInit=FALSE;
 static HRESULT (WINAPI *DwmSetWindowAttributePtr)(HWND, DWORD, LPCVOID, DWORD)=NULL;
 static int (WINAPI *SetPreferredAppModePtr)(int)=NULL;
 static void (WINAPI *FlushMenuThemesPtr)(void)=NULL;
+static HRESULT (WINAPI *SetWindowThemePtr)(HWND, LPCWSTR, LPCWSTR)=NULL;
 
 /********************************************************************
  *
@@ -350,6 +354,7 @@ void UIThemeApply(HWND hWnd)
       {
         SetPreferredAppModePtr=(int (WINAPI *)(int))GetProcAddress(hModule, MAKEINTRESOURCEA(135));
         FlushMenuThemesPtr=(void (WINAPI *)(void))GetProcAddress(hModule, MAKEINTRESOURCEA(136));
+        SetWindowThemePtr=(HRESULT (WINAPI *)(HWND, LPCWSTR, LPCWSTR))GetProcAddress(hModule, "SetWindowTheme");
       }
     }
   }
@@ -901,6 +906,82 @@ BOOL UIThemeTabMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRES
     return TRUE;
   }
   return FALSE;
+}
+
+/********************************************************************
+ *
+ *  UIThemeSetScroll
+ *
+ *Set dark or usual scroll bars of the window according to the current theme.
+ *
+ *[in] HWND hWnd  Window handle.
+ ********************************************************************/
+void UIThemeSetScroll(HWND hWnd)
+{
+  if (hWnd && SetPreferredAppModePtr && SetWindowThemePtr)
+  {
+    SetWindowThemePtr(hWnd, (UIThemeGetType() == UITT_DARK)?L"DarkMode_Explorer":NULL, NULL);
+    SetWindowPos(hWnd, NULL, 0, 0, 0, 0, SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED);
+  }
+}
+
+/********************************************************************
+ *
+ *  UIThemeDrawEdge
+ *
+ *Draw window edge and corner between scroll bars with colors of the current theme.
+ *
+ *[in] HWND hWnd  Window handle.
+ *
+ *Note:
+ *  Call it after WM_NCPAINT default processing.
+ ********************************************************************/
+void UIThemeDrawEdge(HWND hWnd)
+{
+  RECT rc;
+  HDC hDC;
+  HBRUSH hBrush;
+  DWORD dwStyle=(DWORD)GetWindowLongPtrA(hWnd, GWL_STYLE);
+  DWORD dwExStyle=(DWORD)GetWindowLongPtrA(hWnd, GWL_EXSTYLE);
+  int nEdge=0;
+  int i;
+
+  if (dwExStyle & WS_EX_CLIENTEDGE)
+    nEdge=GetSystemMetrics(SM_CXEDGE);
+  else if (dwExStyle & WS_EX_STATICEDGE)
+    nEdge=GetSystemMetrics(SM_CXBORDER);
+
+  if (UIThemeIsDrawn() && GetWindowRect(hWnd, &rc))
+  {
+    OffsetRect(&rc, -rc.left, -rc.top);
+
+    if (hDC=GetWindowDC(hWnd))
+    {
+      for (i=0; i < nEdge; ++i)
+      {
+        UIThemeFillRect(hDC, i, i, rc.right - i, i + 1, i?UITC_WINDOW:UITC_BORDER);
+        UIThemeFillRect(hDC, i, rc.bottom - i - 1, rc.right - i, rc.bottom - i, i?UITC_WINDOW:UITC_BORDER);
+        UIThemeFillRect(hDC, i, i, i + 1, rc.bottom - i, i?UITC_WINDOW:UITC_BORDER);
+        UIThemeFillRect(hDC, rc.right - i - 1, i, rc.right - i, rc.bottom - i, i?UITC_WINDOW:UITC_BORDER);
+      }
+
+      //Corner has the same color as dark scroll bars of the system
+      if ((dwStyle & WS_HSCROLL) && (dwStyle & WS_VSCROLL) && UIThemeGetType() == UITT_DARK)
+      {
+        rc.right-=nEdge;
+        rc.bottom-=nEdge;
+        rc.left=rc.right - GetSystemMetrics(SM_CXVSCROLL);
+        rc.top=rc.bottom - GetSystemMetrics(SM_CYHSCROLL);
+
+        if (hBrush=CreateSolidBrush(RGB(0x17, 0x17, 0x17)))
+        {
+          FillRect(hDC, &rc, hBrush);
+          DeleteObject(hBrush);
+        }
+      }
+      ReleaseDC(hWnd, hDC);
+    }
+  }
 }
 
 #endif //THEME_FUNCTIONS

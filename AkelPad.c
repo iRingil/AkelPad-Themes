@@ -3967,8 +3967,25 @@ LRESULT CALLBACK MainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
       }
       case AKDN_UITHEME:
       {
+        FRAMEDATA *lpFrame;
+
         InvalidateRect(hStatus, NULL, TRUE);
-        if (hTab) InvalidateRect(hTab, NULL, TRUE);
+        if (hTab)
+        {
+          InvalidateRect(hTab, NULL, TRUE);
+          UIThemeSetScroll(GetWindow(hTab, GW_CHILD));
+        }
+
+        //Edit windows
+        if (nMDI == WMD_PMDI)
+        {
+          SetFrameScrollTheme(&fdDefault);
+        }
+        else
+        {
+          for (lpFrame=hFramesStack.first; lpFrame; lpFrame=lpFrame->next)
+            SetFrameScrollTheme(lpFrame);
+        }
         return 0;
       }
 
@@ -6924,6 +6941,15 @@ LRESULT CALLBACK EditProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
       return lResult;
   }
 
+  if (uMsg == WM_NCPAINT)
+  {
+    LRESULT lResult;
+
+    lResult=CallWindowProcWide(lpOldEditProc, hWnd, uMsg, wParam, lParam);
+    UIThemeDrawEdge(hWnd);
+    return lResult;
+  }
+
   return CallWindowProcWide(lpOldEditProc, hWnd, uMsg, wParam, lParam);
 }
 
@@ -7300,6 +7326,12 @@ LRESULT CALLBACK NewTabProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
       }
     }
     return TRUE;
+  }
+  else if (uMsg == WM_PARENTNOTIFY)
+  {
+    //Tabs scroll buttons
+    if (LOWORD(wParam) == WM_CREATE && UIThemeGetCurrent())
+      UIThemeSetScroll((HWND)lParam);
   }
   else if (uMsg == WM_LBUTTONDBLCLK)
   {
