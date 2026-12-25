@@ -1023,11 +1023,12 @@ LRESULT CALLBACK AutoCompleteWindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
          lpSyntaxFileAutoComplete->dwCompleteListSelTextColor != (DWORD)-1 ||
          lpSyntaxFileAutoComplete->dwCompleteListSelBkColor != (DWORD)-1)) ||
          lpSyntaxFileAutoComplete->dwCompleteListIcons ||
-         bCompleteListItemHlBaseColors))
+         bCompleteListItemHlBaseColors ||
+         SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD))
     {
       //ListBox background
       if (bCompleteListSystemColors || lpSyntaxFileAutoComplete->dwCompleteListBasicBkColor == (DWORD)-1)
-        crBk=GetSysColor(COLOR_WINDOW);
+        crBk=GetThemeColor(UITC_WINDOW, COLOR_WINDOW);
       else
         crBk=lpSyntaxFileAutoComplete->dwCompleteListBasicBkColor;
       hListBoxBrush=CreateSolidBrush(crBk);
@@ -1144,12 +1145,12 @@ LRESULT CALLBACK AutoCompleteWindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
         if (dis->itemState & ODS_SELECTED)
         {
           if (bCompleteListSystemColors || lpSyntaxFileAutoComplete->dwCompleteListSelTextColor == (DWORD)-1)
-            crText=GetSysColor(COLOR_HIGHLIGHTTEXT);
+            crText=GetThemeColor(UITC_SELECTIONTEXT, COLOR_HIGHLIGHTTEXT);
           else
             crText=lpSyntaxFileAutoComplete->dwCompleteListSelTextColor;
 
           if (bCompleteListSystemColors || lpSyntaxFileAutoComplete->dwCompleteListSelBkColor == (DWORD)-1)
-            crBk=GetSysColor(COLOR_HIGHLIGHT);
+            crBk=GetThemeColor(UITC_SELECTION, COLOR_HIGHLIGHT);
           else
             crBk=lpSyntaxFileAutoComplete->dwCompleteListSelBkColor;
           hBrushBk=CreateSolidBrush(crBk);
@@ -1161,14 +1162,14 @@ LRESULT CALLBACK AutoCompleteWindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
           else if (!bCompleteListSystemColors && lpSyntaxFileAutoComplete->dwCompleteListBasicTextColor != (DWORD)-1)
             crText=lpSyntaxFileAutoComplete->dwCompleteListBasicTextColor;
           else
-            crText=GetSysColor(COLOR_WINDOWTEXT);
+            crText=GetThemeColor(UITC_WINDOWTEXT, COLOR_WINDOWTEXT);
 
           if (!bCompleteListSystemColors && lpWordInfo && lpWordInfo->dwColor2 != (DWORD)-1)
             crHlBk=lpWordInfo->dwColor2;
           if (!bCompleteListSystemColors && lpSyntaxFileAutoComplete->dwCompleteListBasicBkColor != (DWORD)-1)
             crBk=lpSyntaxFileAutoComplete->dwCompleteListBasicBkColor;
           else
-            crBk=GetSysColor(COLOR_WINDOW);
+            crBk=GetThemeColor(UITC_WINDOW, COLOR_WINDOW);
           hBrushBk=CreateSolidBrush(crBk);
         }
         FillRect(dis->hDC, &dis->rcItem, hBrushBk);
@@ -1548,6 +1549,7 @@ DWORD CreateAutoCompleteWindow(SYNTAXFILE *lpSyntaxFile, DWORD dwFlags)
                             NULL,
                             hInstanceDLL,
                             NULL);
+      SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hWndAutoComplete, 0);
 
       if (MoveAutoCompleteWindow())
       {

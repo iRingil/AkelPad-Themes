@@ -755,10 +755,10 @@ AutoComplete_ListHlBaseIcon \"\"\r\
 AutoComplete_ListHlBaseIconMargins 0;1\r\
 AutoComplete_ListDocWordIcon \"\"\r\
 AutoComplete_ListDocWordIconMargins 0;1\r\
-AutoComplete_ListBasicTextColor #E0E0E0\r\
-AutoComplete_ListBasicBkColor #2A2A2A\r\
-AutoComplete_ListSelTextColor #FFFFFF\r\
-AutoComplete_ListSelBkColor #2D5C8C\r\
+AutoComplete_ListBasicTextColor 0\r\
+AutoComplete_ListBasicBkColor 0\r\
+AutoComplete_ListSelTextColor 0\r\
+AutoComplete_ListSelBkColor 0\r\
 AutoComplete_Indent \"  \"\r"
 
 #define TXT_DEFAULTDARK_VARTHEME (TXT_DEFAULTDARK_VARTHEME_BASIC TXT_DEFAULTDARK_VARTHEME_HIGHLIGHT TXT_DEFAULTDARK_VARTHEME_CODEFOLD TXT_DEFAULTDARK_VARTHEME_AUTOCOMPLETE TXT_DEFAULT_VARTHEME_LINEBOARD TXT_DEFAULT_VARTHEME_SPECIALCHAR TXT_DEFAULT_VARTHEME_SESSIONS)
