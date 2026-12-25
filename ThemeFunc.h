@@ -2660,7 +2660,7 @@ LRESULT CALLBACK UIThemeComboProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
  *
  *  UIThemeStaticProc
  *
- *Static control procedure. Draw disabled text, because system draws it with own colors.
+ *Static control procedure. Draw disabled text and etched lines, because system draws them with own colors.
  *
  *[in] HWND hWnd      Window handle.
  *[in] UINT uMsg      Message.
@@ -2705,6 +2705,26 @@ LRESULT CALLBACK UIThemeStaticProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
       SetTextColor(ps.hdc, UIThemeGetColor(UITC_GRAYTEXT));
       DrawTextW(ps.hdc, wszText, -1, &rcClient, dwFormat);
       if (hFontOld) SelectObject(ps.hdc, hFontOld);
+      EndPaint(hWnd, &ps);
+    }
+    return 0;
+  }
+  else if (uMsg == WM_PAINT && UIThemeIsDrawn() && (dwType == SS_ETCHEDHORZ || dwType == SS_ETCHEDVERT || dwType == SS_ETCHEDFRAME))
+  {
+    PAINTSTRUCT ps;
+    RECT rcClient;
+
+    if (BeginPaint(hWnd, &ps))
+    {
+      GetClientRect(hWnd, &rcClient);
+      UIThemeFillRect(ps.hdc, 0, 0, rcClient.right, rcClient.bottom, UITC_FACE);
+
+      //Etched edge is two pixels wide, draw it as a single line
+      if (dwType == SS_ETCHEDHORZ || rcClient.bottom <= 2)
+        rcClient.bottom=1;
+      if (dwType == SS_ETCHEDVERT || rcClient.right <= 2)
+        rcClient.right=1;
+      UIThemeDrawFrame(ps.hdc, &rcClient, UITC_BORDER);
       EndPaint(hWnd, &ps);
     }
     return 0;
