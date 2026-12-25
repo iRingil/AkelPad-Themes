@@ -3965,6 +3965,11 @@ LRESULT CALLBACK MainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
       {
         return UIThemeGetColor((int)wParam);
       }
+      case AKD_SETUIDIALOG:
+      {
+        UIThemeSetDialog((HWND)wParam);
+        return 0;
+      }
       case AKDN_UITHEME:
       {
         FRAMEDATA *lpFrame;

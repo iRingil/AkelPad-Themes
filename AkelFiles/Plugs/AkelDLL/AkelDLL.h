@@ -2479,6 +2479,7 @@ typedef struct {
 #define AKD_UPDATESTATUSUSER       (WM_USER + 258)
 #define AKD_GETUITHEME             (WM_USER + 259)
 #define AKD_GETUICOLOR             (WM_USER + 260)
+#define AKD_SETUIDIALOG            (WM_USER + 262)
 
 //Frames
 #define AKD_FRAMEACTIVATE          (WM_USER + 261)
@@ -4514,6 +4515,25 @@ Return Value
 
 Example:
  HBRUSH hBrush=CreateSolidBrush((COLORREF)SendMessage(pd->hMainWnd, AKD_GETUICOLOR, UITC_FACE, 0));
+
+
+AKD_SETUIDIALOG
+_______________
+
+Draw dialog and its controls with colors of the current window theme.
+
+(HWND)wParam == dialog window handle.
+lParam       == not used.
+
+Return Value
+ Zero.
+
+Remarks
+ Send it at the end of WM_INITDIALOG. Modeless dialog should send it again after AKDN_UITHEME.
+ Colors of the owner-drawn controls and edit windows with own colors are not changed.
+
+Example:
+ SendMessage(pd->hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
 
 
 AKD_FRAMEACTIVATE
