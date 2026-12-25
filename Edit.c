@@ -13184,6 +13184,7 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
   static HWND hWndOK;
   static HWND hWndCancel;
   static AECOLORS aecColorsDlg;
+  static AECOLORS *lpThemeColorsDlg;
   static wchar_t wszBkImageFileDlg[MAX_PATH];
   static int nBkImageAlphaDlg;
   static BOOL bColorsChanged;
@@ -13308,7 +13309,13 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
         aecColorsDlg.dwFlags=AECLR_DEFAULT|AECLR_ALL;
         SendMessage(lpFrameCurrent->ei.hWndEdit, AEM_GETCOLORS, 0, (LPARAM)&aecColorsDlg);
       }
-      if (ctElement=StackThemeGetByData(&hThemesStack, &aecColorsDlg, wszBkImageFileDlg, nBkImageAlphaDlg))
+
+      //Locked colors belong to plugin, so find theme that was chosen by user
+      if (lpFrameCurrent->dwLockInherit & LI_COLORS)
+        lpThemeColorsDlg=&fdDefault.aec;
+      else
+        lpThemeColorsDlg=&aecColorsDlg;
+      if (ctElement=StackThemeGetByData(&hThemesStack, lpThemeColorsDlg, wszBkImageFileDlg, nBkImageAlphaDlg))
         nSelection=ComboBox_FindStringWide(hWndThemeNameCombo, -1, ctElement->wszName);
       SendMessage(hWndThemeNameCombo, CB_SETCURSEL, (WPARAM)nSelection, 0);
 
@@ -13688,6 +13695,7 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
               SetWindowTextWide(hWndBkImageFileEdit, wszBkImageFileDlg);
               nBkImageAlphaDlg=ctElement->nBkImageAlpha;
               SetDlgItemInt(hDlg, IDC_COLORS_BKIMAGEALPHA_EDIT, nBkImageAlphaDlg, FALSE);
+              lpThemeColorsDlg=&aecColorsDlg;
               lpUIThemeDlg=UIThemeGetByName(ctElement->wszName);
               bUIThemeChanged=TRUE;
               bColorsChanged=TRUE;
@@ -13772,7 +13780,7 @@ BOOL CALLBACK ColorsDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
           int nSelection=-1;
 
           GetWindowTextWide(hWndBkImageFileEdit, wszBkImageFileDlg, MAX_PATH);
-          if (ctElement=StackThemeGetByData(&hThemesStack, &aecColorsDlg, wszBkImageFileDlg, nBkImageAlphaDlg))
+          if (ctElement=StackThemeGetByData(&hThemesStack, lpThemeColorsDlg, wszBkImageFileDlg, nBkImageAlphaDlg))
             nSelection=ComboBox_FindStringWide(hWndThemeNameCombo, -1, ctElement->wszName);
           SendMessage(hWndThemeNameCombo, CB_SETCURSEL, (WPARAM)nSelection, 0);
           if (nSelection > 0)
