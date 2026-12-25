@@ -26,6 +26,7 @@
  * UIThemeGripProc, UIThemeComboExProc, UIThemeFolderComboProc   *
  * UIThemeDrawToolbar, UIThemeFileProc, UIThemeSetFileDialog     *
  * UIThemeSetFileList, UIThemeGetBkShare, UIThemeFileListProc    *
+ * UIThemeFileViewProc                                           *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
@@ -188,6 +189,7 @@ LRESULT CALLBACK UIThemeFolderComboProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
 LRESULT UIThemeDrawToolbar(NMTBCUSTOMDRAW *tbcd);
 LRESULT CALLBACK UIThemeFileProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK UIThemeFileListProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+LRESULT CALLBACK UIThemeFileViewProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 void UIThemeSetFileDialog(HWND hDlg);
 void UIThemeSetFileList(HWND hDlg);
 BOOL UIThemeGetArrowRect(HWND hDlg, RECT *rc);
@@ -3216,6 +3218,13 @@ LRESULT CALLBACK UIThemeFileProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPa
       if (!xstrcmpiW(wszClass, L"ToolbarWindow32"))
         return UIThemeDrawToolbar((NMTBCUSTOMDRAW *)lParam);
     }
+    else if (uMsg == WM_PARENTNOTIFY && LOWORD(wParam) == WM_CREATE)
+    {
+      //New folder view, set colors before it is shown
+      GetClassNameW((HWND)lParam, wszClass, MAX_PATH);
+      if (!xstrcmpiW(wszClass, L"SHELLDLL_DefView"))
+        UIThemeSubclass((HWND)lParam, UIThemeFileViewProc);
+    }
   }
   return UIThemeDialogProc(hWnd, uMsg, wParam, lParam);
 }
@@ -3235,15 +3244,72 @@ LRESULT CALLBACK UIThemeFileProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPa
  ********************************************************************/
 LRESULT CALLBACK UIThemeFileListProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
-  if (uMsg == WM_PAINT && UIThemeIsDrawn())
+  if (uMsg == WM_THEMECHANGED && bUIThemeListLock)
+    return 0;
+  if (!UIThemeIsDrawn())
+    return UIThemeEdgeProc(hWnd, uMsg, wParam, lParam);
+
+  if (uMsg == WM_PAINT)
   {
     //Background of the sorted column can't be changed. System sets this column without messages.
     if ((int)UIThemeCallProc(hWnd, LVM_GETSELECTEDCOLUMN_UI, 0, 0) != -1)
       UIThemeCallProc(hWnd, LVM_SETSELECTEDCOLUMN_UI, (WPARAM)-1, 0);
   }
-  else if (uMsg == WM_THEMECHANGED && bUIThemeListLock)
-    return 0;
+  else if (uMsg == WM_ERASEBKGND)
+  {
+    //List erases itself with system color, while it is being filled
+    RECT rcClient;
+
+    GetClientRect(hWnd, &rcClient);
+    FillRect((HDC)wParam, &rcClient, hUIThemeWindowBrush);
+    return 1;
+  }
+  else if (uMsg == LVM_SETBKCOLOR || uMsg == LVM_SETTEXTBKCOLOR)
+  {
+    //System sets its own colors after creation of the list
+    lParam=UIThemeGetColor(UITC_WINDOW);
+  }
+  else if (uMsg == LVM_SETTEXTCOLOR)
+    lParam=UIThemeGetColor(UITC_WINDOWTEXT);
+  else if (uMsg == WM_PARENTNOTIFY && LOWORD(wParam) == WM_CREATE)
+    UIThemeEnumControlsProc((HWND)lParam, 0);
   return UIThemeEdgeProc(hWnd, uMsg, wParam, lParam);
+}
+
+/********************************************************************
+ *
+ *  UIThemeFileViewProc
+ *
+ *Procedure of the folder view in the system file dialog. View is a parent of the file list.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeFileViewProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  wchar_t wszClass[MAX_PATH];
+  RECT rcClient;
+
+  if (UIThemeIsDrawn())
+  {
+    if (uMsg == WM_ERASEBKGND)
+    {
+      GetClientRect(hWnd, &rcClient);
+      FillRect((HDC)wParam, &rcClient, hUIThemeWindowBrush);
+      return 1;
+    }
+    else if (uMsg == WM_PARENTNOTIFY && LOWORD(wParam) == WM_CREATE)
+    {
+      GetClassNameW((HWND)lParam, wszClass, MAX_PATH);
+      if (!xstrcmpiW(wszClass, L"SysListView32"))
+        UIThemeSetFileList(GetParent(hWnd));
+    }
+  }
+  return UIThemeCallProc(hWnd, uMsg, wParam, lParam);
 }
 
 /********************************************************************
@@ -3278,13 +3344,15 @@ void UIThemeSetFileDialog(HWND hDlg)
  ********************************************************************/
 void UIThemeSetFileList(HWND hDlg)
 {
-  HWND hWndView;
+  HWND hWndView=NULL;
   HWND hWndList;
 
   if (UIThemeIsDrawn())
   {
-    if (hWndView=FindWindowExW(hDlg, NULL, L"SHELLDLL_DefView", NULL))
+    //View of the previous folder can still exist
+    while (hWndView=FindWindowExW(hDlg, hWndView, L"SHELLDLL_DefView", NULL))
     {
+      UIThemeSubclass(hWndView, UIThemeFileViewProc);
       if (hWndList=FindWindowExW(hWndView, NULL, L"SysListView32", NULL))
       {
         UIThemeSubclass(hWndList, UIThemeFileListProc);
