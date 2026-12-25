@@ -290,6 +290,7 @@ void SetEditWindowSettings();
 void SetWordWrap(DWORD dwOutputFlags);
 void SetCoderAlias();
 void RemoveCoderAlias();
+void SetDockTheme(HWND hDlg);
 BOOL CALLBACK DockDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 BOOL CALLBACK DockRunDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK NewOutputProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
@@ -1029,6 +1030,29 @@ void RemoveCoderAlias()
   }
 }
 
+void SetDockTheme(HWND hDlg)
+{
+  AECOLORS aec;
+
+  SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
+
+  //Old AkelPad version returns zero (UITT_STANDARD)
+  aec.dwFlags=AECLR_CARET|AECLR_BASICTEXT|AECLR_BASICBK|AECLR_SELTEXT|AECLR_SELBK|AECLR_ACTIVELINETEXT|AECLR_ACTIVELINEBK;
+  if (SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0) != UITT_STANDARD)
+  {
+    aec.crCaret=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_WINDOWTEXT, 0);
+    aec.crBasicText=aec.crCaret;
+    aec.crBasicBk=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_WINDOW, 0);
+    aec.crSelText=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_SELECTIONTEXT, 0);
+    aec.crSelBk=(COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_SELECTION, 0);
+    aec.crActiveLineText=aec.crBasicText;
+    aec.crActiveLineBk=aec.crBasicBk;
+  }
+  else aec.dwFlags|=AECLR_DEFAULT;
+
+  SendDlgItemMessage(hDlg, IDC_DOCK_OUTPUTWATCH, AEM_SETCOLORS, 0, (LPARAM)&aec);
+}
+
 BOOL CALLBACK DockDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
   static HWND hWndInputEdit;
@@ -1085,6 +1109,7 @@ BOOL CALLBACK DockDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       SetWindowTextWide(hWndTitleText, wszBuffer);
       SendMessage(hMainWnd, AKD_SETBUTTONDRAW, (WPARAM)hWndTitleClose, (LPARAM)&bd);
     }
+    SetDockTheme(hDlg);
 
     lpOldOutputProc=(WNDPROC)GetWindowLongPtrWide(hWndOutputView, GWLP_WNDPROC);
     SetWindowLongPtrWide(hWndOutputView, GWLP_WNDPROC, (UINT_PTR)NewOutputProc);
@@ -1339,6 +1364,8 @@ BOOL CALLBACK DockRunDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       SendMessage(hWndTargetCombo, CB_SETCURSEL, 4, 0);
     else
       SendMessage(hWndTargetCombo, CB_SETCURSEL, 0, 0);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -1556,6 +1583,7 @@ LRESULT CALLBACK CBTProc(int iCode, WPARAM wParam, LPARAM lParam)
     {
       if (UnhookWindowsHookEx(hHookOptions))
         hHookOptions=NULL;
+      SendMessage(hMainWnd, AKD_SETUIDIALOG, wParam, 0);
     }
     GetWindowRect(hMainWnd, &rcEdit);
     GetWindowRect((HWND)wParam, &rcSheet);
@@ -1644,6 +1672,8 @@ BOOL CALLBACK WatchSetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lPar
       SendMessage(hWndScrollEndNoCheck, BM_SETCHECK, BST_CHECKED, 0);
 
     if (bWatchCompleteReopen) SendMessage(hWndWatchCompleteReopenCheck, BM_SETCHECK, BST_CHECKED, 0);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_NOTIFY)
   {
@@ -1791,6 +1821,8 @@ BOOL CALLBACK OutputSetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lPa
     SendMessage(hMainWnd, AKD_SETHOTKEYINPUT, (WPARAM)hWndRunCmdKey, pfwRunCmd?dwRunCmdKey:0);
     SendMessage(hMainWnd, AKD_SETHOTKEYINPUT, (WPARAM)hWndRunCmdDlgKey, pfwRunCmdDlg?dwRunCmdDlgKey:0);
     UninitMain();
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -1938,6 +1970,16 @@ LRESULT CALLBACK NewMainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
       hWndEditWatch=NULL;
       hDocEditWatch=NULL;
       StopWatch(0);
+    }
+  }
+  else if (uMsg == AKDN_UITHEME)
+  {
+    if (hWndDockDlg)
+    {
+      //Coder restores colors that were before association, so associate window again
+      RemoveCoderAlias();
+      SetDockTheme(hWndDockDlg);
+      SetCoderAlias();
     }
   }
   else if (uMsg == AKDN_DOCK_RESIZE)
