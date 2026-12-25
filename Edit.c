@@ -7604,7 +7604,10 @@ void PreviewPaint(HWND hWnd, HDC hPaintDC, HENHMETAFILE hMetaFile)
 
     //Erase preview window contents
     GetClientRect(hWnd, &rcPreviewClient);
-    FillRect(hBufferDC, &rcPreviewClient, (HBRUSH)(UINT_PTR)(COLOR_BTNFACE + 1));
+    if (UIThemeIsDrawn())
+      UIThemeFillRect(hBufferDC, 0, 0, rcPreviewClient.right, rcPreviewClient.bottom, UITC_FACE);
+    else
+      FillRect(hBufferDC, &rcPreviewClient, (HBRUSH)(UINT_PTR)(COLOR_BTNFACE + 1));
 
     //Set margins color
     if (hBrush=CreateSolidBrush(RGB(0xE0, 0xE0, 0xE0)))
@@ -15469,6 +15472,7 @@ LRESULT CALLBACK CBTPropertySheetProc(int iCode, WPARAM wParam, LPARAM lParam)
     {
       if (UnhookWindowsHookEx(hHookPropertySheet))
         hHookPropertySheet=NULL;
+      UIThemeSetDialog((HWND)wParam);
     }
 
     //Center PropertySheet
@@ -15604,6 +15608,7 @@ BOOL CALLBACK OptionsGeneralDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
     SendMessage(hWndNewFileNewLine, CB_SETCURSEL, (WPARAM)(moCur.nNewFileNewLine - 1), 0);
 
     FitToPropTab(hDlg);
+    UIThemeSetDialog(hDlg);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -15794,6 +15799,7 @@ BOOL CALLBACK OptionsGeneralFilterDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, L
     FillListBoxCodepage(hWndCustomList, lpCodepageList);
     EnumCodepageList(&lpFullCodepageList);
     FillListBoxCodepage(hWndSystemList, lpFullCodepageList);
+    UIThemeSetDialog(hDlg);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -15962,6 +15968,7 @@ BOOL CALLBACK OptionsRegistryDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM
       SendMessage(hWndSaveCodepages, BM_SETCHECK, BST_CHECKED, 0);
 
     FitToPropTab(hDlg);
+    UIThemeSetDialog(hDlg);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -16275,6 +16282,7 @@ BOOL CALLBACK OptionsEditor1DlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 
     FitToPropTab(hDlg);
     PostMessage(hDlg, WM_COMMAND, IDC_OPTIONS_CARETACTIVELINE, 0);
+    UIThemeSetDialog(hDlg);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -16463,6 +16471,7 @@ BOOL CALLBACK OptionsEditor2DlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 
     FitToPropTab(hDlg);
     PostMessage(hDlg, WM_COMMAND, IDC_OPTIONS_URL_SHOW, 0);
+    UIThemeSetDialog(hDlg);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -16662,6 +16671,7 @@ BOOL CALLBACK OptionsAdvancedDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM
 
     FitToPropTab(hDlg);
     SendMessage(hDlg, WM_COMMAND, IDC_OPTIONS_CYCLESEARCH, 0);
+    UIThemeSetDialog(hDlg);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -17425,6 +17435,11 @@ void NotifyInitDialogEnd(int nType, HWND hDlg, LPARAM lParam)
   nid.lParam=lParam;
   nid.nReserved1=0;
   nid.nReserved2=0;
+
+  //Dialogs of the system can't be drawn completely, so leave them unchanged
+  if (nType != IDT_OPENFILE && nType != IDT_SAVEFILE && nType != IDT_PAGESETUP)
+    UIThemeSetDialog(hDlg);
+
   SendMessage(hMainWnd, AKDN_INITDIALOGEND, nType, (LPARAM)&nid);
 }
 
@@ -17657,6 +17672,7 @@ BOOL CALLBACK MessageBoxDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lPar
     }
 
     MessageBeep(dwIconType);
+    UIThemeSetDialog(hDlg);
   }
   else if (uMsg == WM_COMMAND)
   {

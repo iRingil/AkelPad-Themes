@@ -3976,6 +3976,8 @@ LRESULT CALLBACK MainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
           UIThemeSetScroll(GetWindow(hTab, GW_CHILD));
         }
 
+        UIThemeSetDialog(hDlgModeless);
+
         //Edit windows
         if (nMDI == WMD_PMDI)
         {

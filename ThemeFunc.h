@@ -7,7 +7,11 @@
  * UIThemeGetType, UIThemeGetColor, UIThemeSet, UIThemeApply     *
  * UIThemeDrawMenuBitmap, UIThemeMessages, UIThemeIsDrawn        *
  * UIThemeFillRect, UIThemeStatusMessages, UIThemeTabMessages    *
- * UIThemeSetScroll, UIThemeDrawEdge                             *
+ * UIThemeSetScroll, UIThemeDrawEdge, UIThemeSetCaption          *
+ * UIThemeSubclass, UIThemeCallProc, UIThemeIsControl            *
+ * UIThemeDrawFrame, UIThemeDrawGrip, UIThemeDialogProc          *
+ * UIThemeEdgeProc, UIThemeButtonProc, UIThemeComboProc          *
+ * UIThemeStaticProc, UIThemeEnumControlsProc, UIThemeSetDialog  *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
@@ -29,8 +33,20 @@
 #define PAM_DEFAULT         0
 #define PAM_FORCEDARK       2
 
+//Window property with old procedure
+#define UITHEME_PROP        "AkelUITheme"
+
+//Theme parts of the button class
+#define UITHEME_BP_RADIO    2
+#define UITHEME_BP_CHECK    3
+
+//Button is under cursor
+#define BST_HOT_UI          0x0200
+
 //Windows 10 1903, first build with SetPreferredAppMode
 #define UITHEME_MINBUILD    18362
+
+typedef HANDLE HTHEME_UI;
 
 typedef struct {
   HMENU hMenu;
@@ -66,6 +82,19 @@ BOOL UIThemeStatusMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, L
 BOOL UIThemeTabMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT *lResult);
 void UIThemeSetScroll(HWND hWnd);
 void UIThemeDrawEdge(HWND hWnd);
+void UIThemeSetCaption(HWND hWnd);
+void UIThemeSubclass(HWND hWnd, WNDPROC lpfnProc);
+LRESULT UIThemeCallProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+BOOL UIThemeIsControl(HWND hWnd);
+void UIThemeDrawFrame(HDC hDC, const RECT *rc, int nColor);
+void UIThemeDrawGrip(HDC hDC, const RECT *rcClient);
+LRESULT CALLBACK UIThemeDialogProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+LRESULT CALLBACK UIThemeEdgeProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+LRESULT CALLBACK UIThemeButtonProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+LRESULT CALLBACK UIThemeComboProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+LRESULT CALLBACK UIThemeStaticProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+BOOL CALLBACK UIThemeEnumControlsProc(HWND hWnd, LPARAM lParam);
+void UIThemeSetDialog(HWND hDlg);
 
 #endif //_THEMEFUNC_H_
 
@@ -202,6 +231,14 @@ static HRESULT (WINAPI *DwmSetWindowAttributePtr)(HWND, DWORD, LPCVOID, DWORD)=N
 static int (WINAPI *SetPreferredAppModePtr)(int)=NULL;
 static void (WINAPI *FlushMenuThemesPtr)(void)=NULL;
 static HRESULT (WINAPI *SetWindowThemePtr)(HWND, LPCWSTR, LPCWSTR)=NULL;
+static HTHEME_UI (WINAPI *OpenThemeDataPtr)(HWND, LPCWSTR)=NULL;
+static HRESULT (WINAPI *CloseThemeDataPtr)(HTHEME_UI)=NULL;
+static HRESULT (WINAPI *DrawThemeBackgroundPtr)(HTHEME_UI, HDC, int, int, const RECT *, const RECT *)=NULL;
+static HRESULT (WINAPI *GetThemePartSizePtr)(HTHEME_UI, HDC, int, int, const RECT *, int, SIZE *)=NULL;
+
+//Dialog brushes
+static HBRUSH hUIThemeFaceBrush=NULL;
+static HBRUSH hUIThemeWindowBrush=NULL;
 
 /********************************************************************
  *
@@ -308,9 +345,45 @@ BOOL UIThemeSet(HWND hWnd, const UITHEME *lpTheme)
     return FALSE;
   lpUIThemeCurrent=lpTheme;
 
+  if (hUIThemeFaceBrush) DeleteObject(hUIThemeFaceBrush);
+  if (hUIThemeWindowBrush) DeleteObject(hUIThemeWindowBrush);
+  hUIThemeFaceBrush=CreateSolidBrush(UIThemeGetColor(UITC_FACE));
+  hUIThemeWindowBrush=CreateSolidBrush(UIThemeGetColor(UITC_WINDOW));
+
   UIThemeApply(hWnd);
   SendMessage(hWnd, AKDN_UITHEME, (WPARAM)UIThemeGetType(), 0);
   return TRUE;
+}
+
+/********************************************************************
+ *
+ *  UIThemeSetCaption
+ *
+ *Set window caption colors according to the current theme.
+ *
+ *[in] HWND hWnd  Window handle.
+ ********************************************************************/
+void UIThemeSetCaption(HWND hWnd)
+{
+  COLORREF crCaption=DWMWA_DEFAULTCOLOR;
+  COLORREF crCaptionText=DWMWA_DEFAULTCOLOR;
+  COLORREF crBorder=DWMWA_DEFAULTCOLOR;
+  BOOL bDark=(UIThemeGetType() == UITT_DARK);
+
+  if (DwmSetWindowAttributePtr)
+  {
+    if (lpUIThemeCurrent)
+    {
+      crCaption=UIThemeGetColor(UITC_CAPTION);
+      crCaptionText=UIThemeGetColor(UITC_CAPTIONTEXT);
+      crBorder=UIThemeGetColor(UITC_BORDER);
+    }
+    if (DwmSetWindowAttributePtr(hWnd, DWMWA_DARKMODE, &bDark, sizeof(BOOL)) != S_OK)
+      DwmSetWindowAttributePtr(hWnd, DWMWA_DARKMODE_OLD, &bDark, sizeof(BOOL));
+    DwmSetWindowAttributePtr(hWnd, DWMWA_CAPTIONCOLOR, &crCaption, sizeof(COLORREF));
+    DwmSetWindowAttributePtr(hWnd, DWMWA_CAPTIONTEXT, &crCaptionText, sizeof(COLORREF));
+    DwmSetWindowAttributePtr(hWnd, DWMWA_BORDERCOLOR, &crBorder, sizeof(COLORREF));
+  }
 }
 
 /********************************************************************
@@ -326,9 +399,6 @@ BOOL UIThemeSet(HWND hWnd, const UITHEME *lpTheme)
  ********************************************************************/
 void UIThemeApply(HWND hWnd)
 {
-  COLORREF crCaption=DWMWA_DEFAULTCOLOR;
-  COLORREF crCaptionText=DWMWA_DEFAULTCOLOR;
-  COLORREF crBorder=DWMWA_DEFAULTCOLOR;
   BOOL bDark=(UIThemeGetType() == UITT_DARK);
 
   if (!bUIThemeInit)
@@ -355,6 +425,10 @@ void UIThemeApply(HWND hWnd)
         SetPreferredAppModePtr=(int (WINAPI *)(int))GetProcAddress(hModule, MAKEINTRESOURCEA(135));
         FlushMenuThemesPtr=(void (WINAPI *)(void))GetProcAddress(hModule, MAKEINTRESOURCEA(136));
         SetWindowThemePtr=(HRESULT (WINAPI *)(HWND, LPCWSTR, LPCWSTR))GetProcAddress(hModule, "SetWindowTheme");
+        OpenThemeDataPtr=(HTHEME_UI (WINAPI *)(HWND, LPCWSTR))GetProcAddress(hModule, "OpenThemeData");
+        CloseThemeDataPtr=(HRESULT (WINAPI *)(HTHEME_UI))GetProcAddress(hModule, "CloseThemeData");
+        DrawThemeBackgroundPtr=(HRESULT (WINAPI *)(HTHEME_UI, HDC, int, int, const RECT *, const RECT *))GetProcAddress(hModule, "DrawThemeBackground");
+        GetThemePartSizePtr=(HRESULT (WINAPI *)(HTHEME_UI, HDC, int, int, const RECT *, int, SIZE *))GetProcAddress(hModule, "GetThemePartSize");
       }
     }
   }
@@ -366,21 +440,7 @@ void UIThemeApply(HWND hWnd)
     FlushMenuThemesPtr();
   }
 
-  //Caption
-  if (DwmSetWindowAttributePtr)
-  {
-    if (lpUIThemeCurrent)
-    {
-      crCaption=UIThemeGetColor(UITC_CAPTION);
-      crCaptionText=UIThemeGetColor(UITC_CAPTIONTEXT);
-      crBorder=UIThemeGetColor(UITC_BORDER);
-    }
-    if (DwmSetWindowAttributePtr(hWnd, DWMWA_DARKMODE, &bDark, sizeof(BOOL)) != S_OK)
-      DwmSetWindowAttributePtr(hWnd, DWMWA_DARKMODE_OLD, &bDark, sizeof(BOOL));
-    DwmSetWindowAttributePtr(hWnd, DWMWA_CAPTIONCOLOR, &crCaption, sizeof(COLORREF));
-    DwmSetWindowAttributePtr(hWnd, DWMWA_CAPTIONTEXT, &crCaptionText, sizeof(COLORREF));
-    DwmSetWindowAttributePtr(hWnd, DWMWA_BORDERCOLOR, &crBorder, sizeof(COLORREF));
-  }
+  UIThemeSetCaption(hWnd);
 
   //Menu bar
   SetWindowPos(hWnd, NULL, 0, 0, 0, 0, SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED);
@@ -676,8 +736,6 @@ BOOL UIThemeStatusMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, L
     DWORD dwLength;
     DWORD dwFormat;
     int nPartCount;
-    int nSize;
-    int nDot;
     int i;
     int x;
     int y;
@@ -755,16 +813,7 @@ BOOL UIThemeStatusMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, L
 
       //Size grip
       if ((GetWindowLongPtrA(hWnd, GWL_STYLE) & SBARS_SIZEGRIP) && !IsZoomed(GetParent(hWnd)))
-      {
-        nSize=GetSystemMetrics(SM_CXVSCROLL) / 5;
-        nDot=(nSize + 1) / 2;
-
-        for (y=0; y < 3; ++y)
-        {
-          for (x=0; x < 3 - y; ++x)
-            UIThemeFillRect(hDC, rcClient.right - (x + 1) * nSize, rcClient.bottom - (y + 1) * nSize, rcClient.right - (x + 1) * nSize + nDot, rcClient.bottom - (y + 1) * nSize + nDot, UITC_GRAYTEXT);
-        }
-      }
+        UIThemeDrawGrip(hDC, &rcClient);
 
       BitBlt(ps.hdc, 0, 0, rcClient.right, rcClient.bottom, hDC, 0, 0, SRCCOPY);
       if (hFontOld) SelectObject(hDC, hFontOld);
@@ -948,7 +997,7 @@ void UIThemeDrawEdge(HWND hWnd)
 
   if (dwExStyle & WS_EX_CLIENTEDGE)
     nEdge=GetSystemMetrics(SM_CXEDGE);
-  else if (dwExStyle & WS_EX_STATICEDGE)
+  else if ((dwExStyle & WS_EX_STATICEDGE) || (dwStyle & WS_CAPTION) == WS_BORDER)
     nEdge=GetSystemMetrics(SM_CXBORDER);
 
   if (UIThemeIsDrawn() && GetWindowRect(hWnd, &rc))
@@ -981,6 +1030,637 @@ void UIThemeDrawEdge(HWND hWnd)
       }
       ReleaseDC(hWnd, hDC);
     }
+  }
+}
+
+/********************************************************************
+ *
+ *  UIThemeSubclass
+ *
+ *Set window procedure that draws control with colors of the current theme.
+ *
+ *[in] HWND hWnd         Window handle.
+ *[in] WNDPROC lpfnProc  New window procedure.
+ *
+ *Note:
+ *  Old procedure is stored in the window property. If window already has it, function do nothing.
+ ********************************************************************/
+void UIThemeSubclass(HWND hWnd, WNDPROC lpfnProc)
+{
+  if (!GetPropA(hWnd, UITHEME_PROP))
+  {
+    SetPropA(hWnd, UITHEME_PROP, (HANDLE)GetWindowLongPtrW(hWnd, GWLP_WNDPROC));
+    SetWindowLongPtrW(hWnd, GWLP_WNDPROC, (LONG_PTR)lpfnProc);
+  }
+}
+
+/********************************************************************
+ *
+ *  UIThemeCallProc
+ *
+ *Call old window procedure of the control.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT UIThemeCallProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  WNDPROC lpfnOldProc=(WNDPROC)GetPropA(hWnd, UITHEME_PROP);
+
+  if (uMsg == WM_NCDESTROY)
+    RemovePropA(hWnd, UITHEME_PROP);
+  if (lpfnOldProc)
+    return CallWindowProcW(lpfnOldProc, hWnd, uMsg, wParam, lParam);
+  return DefWindowProcW(hWnd, uMsg, wParam, lParam);
+}
+
+/********************************************************************
+ *
+ *  UIThemeIsControl
+ *
+ *Check that window is a dialog or a control that is drawn with colors of the current theme.
+ *
+ *[in] HWND hWnd  Window handle.
+ *
+ *Returns: TRUE   window is drawn with theme colors.
+ *         FALSE  window is drawn by the system.
+ ********************************************************************/
+BOOL UIThemeIsControl(HWND hWnd)
+{
+  return (UIThemeIsDrawn() && GetPropA(hWnd, UITHEME_PROP));
+}
+
+/********************************************************************
+ *
+ *  UIThemeDrawFrame
+ *
+ *Draw one pixel frame with color of the current theme.
+ *
+ *[in] HDC hDC         Device context.
+ *[in] const RECT *rc  Frame rectangle.
+ *[in] int nColor      See UITC_* defines.
+ ********************************************************************/
+void UIThemeDrawFrame(HDC hDC, const RECT *rc, int nColor)
+{
+  UIThemeFillRect(hDC, rc->left, rc->top, rc->right, rc->top + 1, nColor);
+  UIThemeFillRect(hDC, rc->left, rc->bottom - 1, rc->right, rc->bottom, nColor);
+  UIThemeFillRect(hDC, rc->left, rc->top, rc->left + 1, rc->bottom, nColor);
+  UIThemeFillRect(hDC, rc->right - 1, rc->top, rc->right, rc->bottom, nColor);
+}
+
+/********************************************************************
+ *
+ *  UIThemeDrawGrip
+ *
+ *Draw size grip with color of the current theme.
+ *
+ *[in] HDC hDC               Device context.
+ *[in] const RECT *rcClient  Client rectangle of the window.
+ ********************************************************************/
+void UIThemeDrawGrip(HDC hDC, const RECT *rcClient)
+{
+  int nSize=GetSystemMetrics(SM_CXVSCROLL) / 5;
+  int nDot=(nSize + 1) / 2;
+  int x;
+  int y;
+
+  for (y=0; y < 3; ++y)
+  {
+    for (x=0; x < 3 - y; ++x)
+      UIThemeFillRect(hDC, rcClient->right - (x + 1) * nSize, rcClient->bottom - (y + 1) * nSize, rcClient->right - (x + 1) * nSize + nDot, rcClient->bottom - (y + 1) * nSize + nDot, UITC_GRAYTEXT);
+  }
+}
+
+/********************************************************************
+ *
+ *  UIThemeDialogProc
+ *
+ *Dialog procedure. Set colors of the dialog and its controls.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeDialogProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  if (UIThemeIsDrawn())
+  {
+    if (uMsg == WM_CTLCOLORDLG || uMsg == WM_CTLCOLORSTATIC || uMsg == WM_CTLCOLORBTN)
+    {
+      SetTextColor((HDC)wParam, UIThemeGetColor(IsWindowEnabled((HWND)lParam)?UITC_FACETEXT:UITC_GRAYTEXT));
+      SetBkColor((HDC)wParam, UIThemeGetColor(UITC_FACE));
+      return (LRESULT)hUIThemeFaceBrush;
+    }
+    else if (uMsg == WM_CTLCOLOREDIT || uMsg == WM_CTLCOLORLISTBOX)
+    {
+      SetTextColor((HDC)wParam, UIThemeGetColor(UITC_WINDOWTEXT));
+      SetBkColor((HDC)wParam, UIThemeGetColor(UITC_WINDOW));
+      return (LRESULT)hUIThemeWindowBrush;
+    }
+    else if (uMsg == WM_ERASEBKGND)
+    {
+      RECT rcClient;
+
+      GetClientRect(hWnd, &rcClient);
+      FillRect((HDC)wParam, &rcClient, hUIThemeFaceBrush);
+      return 1;
+    }
+    else if (uMsg == WM_PAINT)
+    {
+      LRESULT lResult;
+      RECT rcClient;
+      DWORD dwStyle=(DWORD)GetWindowLongPtrW(hWnd, GWL_STYLE);
+      HDC hDC;
+
+      lResult=UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+
+      if ((dwStyle & WS_THICKFRAME) && !(dwStyle & WS_CHILD) && !IsZoomed(hWnd))
+      {
+        if (hDC=GetDCEx(hWnd, NULL, DCX_CACHE|DCX_CLIPCHILDREN))
+        {
+          GetClientRect(hWnd, &rcClient);
+          UIThemeFillRect(hDC, rcClient.right - GetSystemMetrics(SM_CXVSCROLL), rcClient.bottom - GetSystemMetrics(SM_CYVSCROLL), rcClient.right, rcClient.bottom, UITC_FACE);
+          UIThemeDrawGrip(hDC, &rcClient);
+          ReleaseDC(hWnd, hDC);
+        }
+      }
+      return lResult;
+    }
+  }
+  return UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+}
+
+/********************************************************************
+ *
+ *  UIThemeEdgeProc
+ *
+ *Procedure of the control that needs only its edge to be drawn.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeEdgeProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  LRESULT lResult;
+
+  lResult=UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+  if (uMsg == WM_NCPAINT)
+    UIThemeDrawEdge(hWnd);
+  return lResult;
+}
+
+/********************************************************************
+ *
+ *  UIThemeButtonProc
+ *
+ *Button procedure. Draw push buttons, check boxes, radio buttons and group boxes.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeButtonProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  LRESULT lResult;
+  DWORD dwStyle=(DWORD)GetWindowLongPtrW(hWnd, GWL_STYLE);
+  DWORD dwType=dwStyle & BS_TYPEMASK;
+
+  if (!UIThemeIsDrawn() || dwType >= BS_OWNERDRAW)
+    return UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+
+  if (uMsg == WM_ERASEBKGND)
+    return 1;
+  if (uMsg == WM_PAINT)
+  {
+    PAINTSTRUCT ps;
+    HDC hDC;
+    HBITMAP hBitmap;
+    HBITMAP hBitmapOld;
+    HFONT hFont;
+    HFONT hFontOld=NULL;
+    HTHEME_UI hTheme;
+    HANDLE hImage;
+    SIZE sizeBox={13, 13};
+    RECT rcClient;
+    RECT rcText;
+    RECT rcBox;
+    wchar_t wszText[MAX_PATH];
+    DWORD dwState;
+    DWORD dwUIState;
+    DWORD dwFormat=0;
+    BOOL bEnabled=IsWindowEnabled(hWnd);
+    int nHeight;
+    int nState;
+
+    if (BeginPaint(hWnd, &ps))
+    {
+      GetClientRect(hWnd, &rcClient);
+      GetWindowTextW(hWnd, wszText, MAX_PATH);
+      dwState=(DWORD)SendMessage(hWnd, BM_GETSTATE, 0, 0);
+      dwUIState=(DWORD)SendMessage(hWnd, WM_QUERYUISTATE, 0, 0);
+      if (dwUIState & UISF_HIDEACCEL)
+        dwFormat|=DT_HIDEPREFIX;
+
+      if (dwType == BS_GROUPBOX)
+      {
+        //Other controls can be placed inside of the frame, so draw only frame and text
+        hDC=ps.hdc;
+        hBitmap=NULL;
+        hBitmapOld=NULL;
+      }
+      else
+      {
+        hDC=CreateCompatibleDC(ps.hdc);
+        hBitmap=CreateCompatibleBitmap(ps.hdc, rcClient.right, rcClient.bottom);
+        hBitmapOld=(HBITMAP)SelectObject(hDC, hBitmap);
+        UIThemeFillRect(hDC, 0, 0, rcClient.right, rcClient.bottom, UITC_FACE);
+      }
+      if (hFont=(HFONT)SendMessage(hWnd, WM_GETFONT, 0, 0))
+        hFontOld=(HFONT)SelectObject(hDC, hFont);
+      SetBkMode(hDC, TRANSPARENT);
+      SetTextColor(hDC, UIThemeGetColor(bEnabled?UITC_FACETEXT:UITC_GRAYTEXT));
+
+      //Text size
+      rcText=rcClient;
+      nHeight=DrawTextW(hDC, wszText[0]?wszText:L"W", -1, &rcText, DT_CALCRECT|DT_SINGLELINE);
+
+      if (dwType == BS_GROUPBOX)
+      {
+        rcBox=rcClient;
+        rcBox.top+=nHeight / 2;
+        UIThemeDrawFrame(hDC, &rcBox, UITC_BORDER);
+
+        if (wszText[0])
+        {
+          OffsetRect(&rcText, nHeight / 2, 0);
+          UIThemeFillRect(hDC, rcText.left - 2, rcText.top, rcText.right + 2, rcText.bottom, UITC_FACE);
+          DrawTextW(hDC, wszText, -1, &rcText, dwFormat|DT_SINGLELINE);
+        }
+      }
+      else if (dwType == BS_PUSHBUTTON || dwType == BS_DEFPUSHBUTTON || (dwStyle & BS_PUSHLIKE))
+      {
+        if ((dwState & BST_PUSHED) || (dwState & BST_CHECKED))
+          nState=UITC_BORDER;
+        else if (dwState & BST_HOT_UI)
+          nState=UITC_HOT;
+        else
+          nState=UITC_TAB;
+        UIThemeFillRect(hDC, 0, 0, rcClient.right, rcClient.bottom, nState);
+        UIThemeDrawFrame(hDC, &rcClient, (bEnabled && dwType == BS_DEFPUSHBUTTON)?UITC_GRAYTEXT:UITC_BORDER);
+
+        if ((dwStyle & BS_ICON) && (hImage=(HANDLE)SendMessage(hWnd, BM_GETIMAGE, IMAGE_ICON, 0)))
+          DrawStateA(hDC, NULL, NULL, (LPARAM)hImage, 0, (rcClient.right - GetSystemMetrics(SM_CXSMICON)) / 2, (rcClient.bottom - GetSystemMetrics(SM_CYSMICON)) / 2, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), DST_ICON|(bEnabled?0:DSS_DISABLED));
+        else
+        {
+          rcText=rcClient;
+          if (dwStyle & BS_MULTILINE)
+          {
+            nHeight=DrawTextW(hDC, wszText, -1, &rcText, DT_CALCRECT|DT_WORDBREAK);
+            rcText.left=0;
+            rcText.right=rcClient.right;
+            rcText.top=(rcClient.bottom - nHeight) / 2;
+            rcText.bottom=rcText.top + nHeight;
+            dwFormat|=DT_WORDBREAK;
+          }
+          else dwFormat|=DT_SINGLELINE|DT_VCENTER;
+          DrawTextW(hDC, wszText, -1, &rcText, dwFormat|DT_CENTER);
+        }
+
+        if ((dwState & BST_FOCUS) && !(dwUIState & UISF_HIDEFOCUS))
+        {
+          rcText=rcClient;
+          InflateRect(&rcText, -3, -3);
+          DrawFocusRect(hDC, &rcText);
+        }
+      }
+      else
+      {
+        //State numbers are the same for check boxes and radio buttons
+        if (!bEnabled)
+          nState=4;
+        else if (dwState & BST_PUSHED)
+          nState=3;
+        else if (dwState & BST_HOT_UI)
+          nState=2;
+        else
+          nState=1;
+        if ((dwState & 0x3) == BST_CHECKED)
+          nState+=4;
+        else if ((dwState & 0x3) == BST_INDETERMINATE)
+          nState+=8;
+
+        hTheme=OpenThemeDataPtr?OpenThemeDataPtr(hWnd, (UIThemeGetType() == UITT_DARK)?L"DarkMode_Explorer::Button":L"Button"):NULL;
+        dwType=(dwType == BS_RADIOBUTTON || dwType == BS_AUTORADIOBUTTON)?UITHEME_BP_RADIO:UITHEME_BP_CHECK;
+        if (hTheme && GetThemePartSizePtr)
+          GetThemePartSizePtr(hTheme, hDC, dwType, nState, NULL, 1 /*TS_TRUE*/, &sizeBox);
+
+        rcBox.left=(dwStyle & BS_LEFTTEXT)?rcClient.right - sizeBox.cx:0;
+        rcBox.right=rcBox.left + sizeBox.cx;
+        if ((dwStyle & BS_VCENTER) == BS_TOP)
+          rcBox.top=0;
+        else
+          rcBox.top=(rcClient.bottom - sizeBox.cy) / 2;
+        rcBox.bottom=rcBox.top + sizeBox.cy;
+
+        if (hTheme && DrawThemeBackgroundPtr)
+          DrawThemeBackgroundPtr(hTheme, hDC, dwType, nState, &rcBox, NULL);
+        else
+          DrawFrameControl(hDC, &rcBox, DFC_BUTTON, ((dwType == UITHEME_BP_RADIO)?DFCS_BUTTONRADIO:DFCS_BUTTONCHECK)|((nState > 4)?DFCS_CHECKED:0)|(bEnabled?0:DFCS_INACTIVE));
+        if (hTheme && CloseThemeDataPtr)
+          CloseThemeDataPtr(hTheme);
+
+        rcText=rcClient;
+        if (dwStyle & BS_LEFTTEXT)
+          rcText.right=rcBox.left - 3;
+        else
+          rcText.left=rcBox.right + 3;
+        if (dwStyle & BS_MULTILINE)
+        {
+          rcBox=rcText;
+          nHeight=DrawTextW(hDC, wszText, -1, &rcBox, DT_CALCRECT|DT_WORDBREAK);
+          dwFormat|=DT_WORDBREAK;
+        }
+        else dwFormat|=DT_SINGLELINE;
+        if ((dwStyle & BS_VCENTER) != BS_TOP)
+          rcText.top=(rcClient.bottom - nHeight) / 2;
+        rcText.bottom=rcText.top + nHeight;
+        DrawTextW(hDC, wszText, -1, &rcText, dwFormat);
+
+        if ((dwState & BST_FOCUS) && !(dwUIState & UISF_HIDEFOCUS) && wszText[0])
+        {
+          DrawTextW(hDC, wszText, -1, &rcText, dwFormat|DT_CALCRECT);
+          InflateRect(&rcText, 1, 0);
+          DrawFocusRect(hDC, &rcText);
+        }
+      }
+
+      if (hFontOld) SelectObject(hDC, hFontOld);
+      if (hBitmap)
+      {
+        BitBlt(ps.hdc, 0, 0, rcClient.right, rcClient.bottom, hDC, 0, 0, SRCCOPY);
+        SelectObject(hDC, hBitmapOld);
+        DeleteObject(hBitmap);
+        DeleteDC(hDC);
+      }
+      EndPaint(hWnd, &ps);
+    }
+    return 0;
+  }
+
+  lResult=UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+
+  //System can draw button without WM_PAINT
+  if (uMsg == BM_SETSTATE || uMsg == BM_SETCHECK || uMsg == BM_SETSTYLE || uMsg == WM_ENABLE || uMsg == WM_SETTEXT || uMsg == WM_SETFOCUS || uMsg == WM_KILLFOCUS || uMsg == WM_UPDATEUISTATE)
+    InvalidateRect(hWnd, NULL, FALSE);
+  return lResult;
+}
+
+/********************************************************************
+ *
+ *  UIThemeComboProc
+ *
+ *Combobox procedure.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeComboProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  LRESULT lResult;
+  DWORD dwStyle=(DWORD)GetWindowLongPtrW(hWnd, GWL_STYLE);
+  DWORD dwType=dwStyle & 0x3;
+
+  if (!UIThemeIsDrawn() || dwType == CBS_SIMPLE || (dwStyle & (CBS_OWNERDRAWFIXED|CBS_OWNERDRAWVARIABLE)))
+    return UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+
+  if (uMsg == WM_ERASEBKGND)
+    return 1;
+  if (uMsg == WM_PAINT)
+  {
+    PAINTSTRUCT ps;
+    HWND hWndEdit;
+    HDC hDC;
+    HBITMAP hBitmap;
+    HBITMAP hBitmapOld;
+    HFONT hFont;
+    HFONT hFontOld=NULL;
+    HPEN hPen;
+    HPEN hPenOld;
+    RECT rcClient;
+    RECT rcText;
+    wchar_t wszText[MAX_PATH];
+    COLORREF crText;
+    BOOL bEnabled=IsWindowEnabled(hWnd);
+    int nArrow=GetSystemMetrics(SM_CXVSCROLL);
+    int nSize=nArrow / 4;
+    int x;
+    int y;
+
+    if (BeginPaint(hWnd, &ps))
+    {
+      GetClientRect(hWnd, &rcClient);
+      hDC=CreateCompatibleDC(ps.hdc);
+      hBitmap=CreateCompatibleBitmap(ps.hdc, rcClient.right, rcClient.bottom);
+      hBitmapOld=(HBITMAP)SelectObject(hDC, hBitmap);
+      if (hFont=(HFONT)SendMessage(hWnd, WM_GETFONT, 0, 0))
+        hFontOld=(HFONT)SelectObject(hDC, hFont);
+      crText=UIThemeGetColor(bEnabled?UITC_WINDOWTEXT:UITC_GRAYTEXT);
+
+      UIThemeFillRect(hDC, 0, 0, rcClient.right, rcClient.bottom, bEnabled?UITC_WINDOW:UITC_FACE);
+      UIThemeDrawFrame(hDC, &rcClient, (bEnabled && GetFocus() == hWnd)?UITC_GRAYTEXT:UITC_BORDER);
+
+      if (dwType == CBS_DROPDOWNLIST)
+      {
+        rcText=rcClient;
+        rcText.left+=5;
+        rcText.right-=nArrow;
+        SetBkMode(hDC, TRANSPARENT);
+        SetTextColor(hDC, crText);
+        GetWindowTextW(hWnd, wszText, MAX_PATH);
+        DrawTextW(hDC, wszText, -1, &rcText, DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX|DT_END_ELLIPSIS);
+      }
+      else if (hWndEdit=GetWindow(hWnd, GW_CHILD))
+      {
+        //Text is drawn by the edit control
+        GetWindowRect(hWndEdit, &rcText);
+        MapWindowPoints(NULL, hWnd, (POINT *)&rcText, 2);
+        ExcludeClipRect(ps.hdc, rcText.left, rcText.top, rcText.right, rcText.bottom);
+      }
+
+      //Arrow
+      if (hPen=CreatePen(PS_SOLID, max(1, nArrow / 12), crText))
+      {
+        hPenOld=(HPEN)SelectObject(hDC, hPen);
+        x=rcClient.right - nArrow / 2 - 1;
+        y=(rcClient.bottom + nSize) / 2;
+        MoveToEx(hDC, x - nSize, y - nSize, NULL);
+        LineTo(hDC, x, y);
+        LineTo(hDC, x + nSize + 1, y - nSize - 1);
+        SelectObject(hDC, hPenOld);
+        DeleteObject(hPen);
+      }
+
+      BitBlt(ps.hdc, 0, 0, rcClient.right, rcClient.bottom, hDC, 0, 0, SRCCOPY);
+      if (hFontOld) SelectObject(hDC, hFontOld);
+      SelectObject(hDC, hBitmapOld);
+      DeleteObject(hBitmap);
+      DeleteDC(hDC);
+      EndPaint(hWnd, &ps);
+    }
+    return 0;
+  }
+
+  lResult=UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+
+  //System can draw combobox without WM_PAINT
+  if (uMsg == CB_SETCURSEL || uMsg == CB_SELECTSTRING || uMsg == CB_SHOWDROPDOWN || uMsg == WM_COMMAND || uMsg == WM_KEYDOWN || uMsg == WM_CHAR || uMsg == WM_MOUSEWHEEL ||
+      uMsg == WM_LBUTTONDOWN || uMsg == WM_LBUTTONUP || uMsg == WM_ENABLE || uMsg == WM_SETTEXT || uMsg == WM_SETFOCUS || uMsg == WM_KILLFOCUS)
+    InvalidateRect(hWnd, NULL, FALSE);
+  return lResult;
+}
+
+/********************************************************************
+ *
+ *  UIThemeStaticProc
+ *
+ *Static control procedure. Draw disabled text, because system draws it with own colors.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeStaticProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  DWORD dwStyle=(DWORD)GetWindowLongPtrW(hWnd, GWL_STYLE);
+  DWORD dwType=dwStyle & SS_TYPEMASK;
+
+  if (uMsg == WM_PAINT && UIThemeIsDrawn() && !IsWindowEnabled(hWnd) && (dwType <= SS_RIGHT || dwType == SS_LEFTNOWORDWRAP))
+  {
+    PAINTSTRUCT ps;
+    HFONT hFont;
+    HFONT hFontOld=NULL;
+    RECT rcClient;
+    wchar_t wszText[MAX_PATH];
+    DWORD dwFormat=DT_EXPANDTABS;
+
+    if (dwType == SS_CENTER)
+      dwFormat|=DT_CENTER;
+    else if (dwType == SS_RIGHT)
+      dwFormat|=DT_RIGHT;
+    if (dwType != SS_LEFTNOWORDWRAP)
+      dwFormat|=DT_WORDBREAK;
+    if (dwStyle & SS_NOPREFIX)
+      dwFormat|=DT_NOPREFIX;
+
+    if (BeginPaint(hWnd, &ps))
+    {
+      if (hFont=(HFONT)SendMessage(hWnd, WM_GETFONT, 0, 0))
+        hFontOld=(HFONT)SelectObject(ps.hdc, hFont);
+      GetClientRect(hWnd, &rcClient);
+      GetWindowTextW(hWnd, wszText, MAX_PATH);
+      UIThemeFillRect(ps.hdc, 0, 0, rcClient.right, rcClient.bottom, UITC_FACE);
+      SetBkMode(ps.hdc, TRANSPARENT);
+      SetTextColor(ps.hdc, UIThemeGetColor(UITC_GRAYTEXT));
+      DrawTextW(ps.hdc, wszText, -1, &rcClient, dwFormat);
+      if (hFontOld) SelectObject(ps.hdc, hFontOld);
+      EndPaint(hWnd, &ps);
+    }
+    return 0;
+  }
+  return UIThemeCallProc(hWnd, uMsg, wParam, lParam);
+}
+
+/********************************************************************
+ *
+ *  UIThemeEnumControlsProc
+ *
+ *Set colors of the dialog control. Callback for EnumChildWindows.
+ *
+ *[in] HWND hWnd      Control handle.
+ *[in] LPARAM lParam  Not used.
+ *
+ *Returns: TRUE  continue enumeration.
+ ********************************************************************/
+BOOL CALLBACK UIThemeEnumControlsProc(HWND hWnd, LPARAM lParam)
+{
+  wchar_t wszClass[MAX_PATH];
+
+  GetClassNameW(hWnd, wszClass, MAX_PATH);
+
+  if (!xstrcmpiW(wszClass, L"Button"))
+  {
+    UIThemeSubclass(hWnd, UIThemeButtonProc);
+  }
+  else if (!xstrcmpiW(wszClass, L"ComboBox"))
+  {
+    COMBOBOXINFO cbi;
+
+    cbi.cbSize=sizeof(COMBOBOXINFO);
+    if (GetComboBoxInfo(hWnd, &cbi))
+      UIThemeSetScroll(cbi.hwndList);
+    UIThemeSubclass(hWnd, UIThemeComboProc);
+  }
+  else if (!xstrcmpiW(wszClass, L"Edit") || !xstrcmpiW(wszClass, L"ListBox") || !xstrcmpiW(wszClass, L"AkelEditA") || !xstrcmpiW(wszClass, L"AkelEditW") || !xstrcmpiW(wszClass, L"RichEdit20W") || !xstrcmpiW(wszClass, L"AkelPad Print Preview"))
+  {
+    UIThemeSetScroll(hWnd);
+    UIThemeSubclass(hWnd, UIThemeEdgeProc);
+  }
+  else if (!xstrcmpiW(wszClass, L"Static"))
+  {
+    UIThemeSubclass(hWnd, UIThemeStaticProc);
+  }
+  else if (!xstrcmpiW(wszClass, L"msctls_updown32"))
+  {
+    UIThemeSetScroll(hWnd);
+  }
+  else if (!xstrcmpiW(wszClass, L"#32770"))
+  {
+    UIThemeSubclass(hWnd, UIThemeDialogProc);
+  }
+  return TRUE;
+}
+
+/********************************************************************
+ *
+ *  UIThemeSetDialog
+ *
+ *Set colors of the dialog and its controls according to the current theme.
+ *
+ *[in] HWND hDlg  Dialog handle.
+ *
+ *Note:
+ *  Dialogs opened in standard theme aren't changed until other theme is set.
+ ********************************************************************/
+void UIThemeSetDialog(HWND hDlg)
+{
+  if (hDlg && (UIThemeIsDrawn() || GetPropA(hDlg, UITHEME_PROP)))
+  {
+    if (!(GetWindowLongPtrW(hDlg, GWL_STYLE) & WS_CHILD))
+      UIThemeSetCaption(hDlg);
+    UIThemeSubclass(hDlg, UIThemeDialogProc);
+    EnumChildWindows(hDlg, UIThemeEnumControlsProc, 0);
+    RedrawWindow(hDlg, NULL, NULL, RDW_INVALIDATE|RDW_ERASE|RDW_FRAME|RDW_ALLCHILDREN);
   }
 }
 
