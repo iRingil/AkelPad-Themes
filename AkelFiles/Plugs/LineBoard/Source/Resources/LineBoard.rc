@@ -100,7 +100,7 @@ BEGIN
     CONTROL         "Spin1",IDC_LINEMODIFICATIONWIDTH_SPIN,"msctls_updown32",
                     UDS_SETBUDDYINT | UDS_ARROWKEYS | UDS_NOTHOUSANDS,123,
                     247,11,13
-    GROUPBOX        "",IDC_BOOKMARK_GROUP,157,6,140,132
+    GROUPBOX        "",IDC_BOOKMARK_GROUP,157,6,140,192
     LTEXT           "",IDC_SETBOOKMARK_LABEL,163,24,51,8
     CONTROL         "HotKey1",IDC_SETBOOKMARK,"msctls_hotkey32",WS_BORDER | 
                     WS_TABSTOP,218,21,69,14
@@ -121,10 +121,10 @@ BEGIN
                     WS_TABSTOP,218,115,69,14
     CONTROL         "",IDC_REMEMBERBOOKMARKS,"Button",BS_AUTOCHECKBOX | 
                     WS_TABSTOP,
-                    164,150,130,10
+                    163,150,130,10
     CONTROL         "",IDC_BOOKMARKCHARHEIGHT,"Button",BS_AUTOCHECKBOX | 
                     WS_TABSTOP,
-                    164,167,130,10
+                    163,167,130,10
     GROUPBOX        "",IDC_STATIC,157,194,140,83
     CONTROL         "",IDC_RULERCARETCOLOR_BUTTON,"Button",
                     BS_OWNERDRAW | WS_TABSTOP,166,210,11,11,WS_EX_STATICEDGE
