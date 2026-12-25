@@ -49,6 +49,11 @@ Save typed symbols case:
 Case saved only for files without syntax theme, to force not change case of typed symbols
 for any document, use Shift+Enter to select from list.
 
+Theme name:
+"Default" and "Default Dark" themes replace each other automatically: "Default Dark" is used
+with dark window theme of the program, "Default" is used with other window themes.
+Other themes aren't changed.
+
 
 *** External call Coder::HighLight ***
 
