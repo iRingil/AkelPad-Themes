@@ -26,7 +26,8 @@
  * UIThemeGripProc, UIThemeComboExProc, UIThemeFolderComboProc   *
  * UIThemeDrawToolbar, UIThemeFileProc, UIThemeSetFileDialog     *
  * UIThemeSetFileList, UIThemeGetBkShare, UIThemeFileListProc    *
- * UIThemeFileViewProc                                           *
+ * UIThemeFileViewProc, UIThemeIsMessageBox                      *
+ * UIThemeMessageBoxProc                                         *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
@@ -181,6 +182,8 @@ void UIThemeSetListChecks(HWND hWnd);
 BOOL CALLBACK UIThemeEnumControlsProc(HWND hWnd, LPARAM lParam);
 void UIThemeSetDialog(HWND hDlg);
 void UIThemeSetNextDialog(WNDPROC lpfnProc);
+BOOL UIThemeIsMessageBox(HWND hWnd);
+LRESULT CALLBACK UIThemeMessageBoxProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 int UIThemeGetBkShare(DWORD dwPixel);
 void UIThemeRecolorItem(HWND hDlg, WPARAM wParam, const DRAWITEMSTRUCT *lpdis, BOOL bIcon);
 LRESULT CALLBACK UIThemeFontProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
@@ -1847,6 +1850,11 @@ LRESULT CALLBACK UIThemeCBTProc(int iCode, WPARAM wParam, LPARAM lParam)
       UIThemeSubclass(GetDlgItem((HWND)wParam, IDC_COLOR_CUSTOM_UI), UIThemeColorBoxProc);
       UIThemeSetDialog((HWND)wParam);
     }
+    //System message box, it can be shown by the plugin
+    else if (!GetPropA((HWND)wParam, UITHEME_PROP) && UIThemeIsMessageBox((HWND)wParam))
+    {
+      UIThemeSetDialog((HWND)wParam);
+    }
   }
   return CallNextHookEx(hUIThemeHook, iCode, wParam, lParam);
 }
@@ -2844,7 +2852,7 @@ void UIThemeSetDialog(HWND hDlg)
   {
     if (!(GetWindowLongPtrW(hDlg, GWL_STYLE) & WS_CHILD))
       UIThemeSetCaption(hDlg);
-    UIThemeSubclass(hDlg, UIThemeDialogProc);
+    UIThemeSubclass(hDlg, UIThemeIsMessageBox(hDlg)?UIThemeMessageBoxProc:UIThemeDialogProc);
     EnumChildWindows(hDlg, UIThemeEnumControlsProc, 0);
     RedrawWindow(hDlg, NULL, NULL, RDW_INVALIDATE|RDW_ERASE|RDW_FRAME|RDW_ALLCHILDREN);
   }
@@ -2867,6 +2875,57 @@ void UIThemeSetNextDialog(WNDPROC lpfnProc)
     lpfnUIThemeNextDialog=lpfnProc;
   else
     lpfnUIThemeNextDialog=NULL;
+}
+
+/********************************************************************
+ *
+ *  UIThemeIsMessageBox
+ *
+ *Checks is window a message box of the system.
+ *
+ *[in] HWND hWnd  Window handle.
+ *
+ *Returns: TRUE  window is created with MessageBox function.
+ *         FALSE other window.
+ ********************************************************************/
+BOOL UIThemeIsMessageBox(HWND hWnd)
+{
+  wchar_t wszClass[MAX_PATH];
+
+  //Other dialogs belong to the module that creates them
+  if ((HMODULE)GetWindowLongPtrW(hWnd, GWLP_HINSTANCE) == GetModuleHandleW(L"user32.dll"))
+  {
+    if (GetClassNameW(hWnd, wszClass, MAX_PATH) && !xstrcmpiW(wszClass, L"#32770"))
+      return TRUE;
+  }
+  return FALSE;
+}
+
+/********************************************************************
+ *
+ *  UIThemeMessageBoxProc
+ *
+ *Procedure of the system message box.
+ *
+ *[in] HWND hWnd      Window handle.
+ *[in] UINT uMsg      Message.
+ *[in] WPARAM wParam  First message parameter.
+ *[in] LPARAM lParam  Second message parameter.
+ *
+ *Returns: message result.
+ ********************************************************************/
+LRESULT CALLBACK UIThemeMessageBoxProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  if (uMsg == WM_PAINT && UIThemeIsDrawn())
+  {
+    PAINTSTRUCT ps;
+
+    //System draws light bar under the buttons, so leave only background from WM_ERASEBKGND
+    if (BeginPaint(hWnd, &ps))
+      EndPaint(hWnd, &ps);
+    return 0;
+  }
+  return UIThemeDialogProc(hWnd, uMsg, wParam, lParam);
 }
 
 /********************************************************************

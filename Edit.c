@@ -17529,7 +17529,7 @@ void NotifyInitDialogEnd(int nType, HWND hDlg, LPARAM lParam)
 
 //// System-like MessageBox implementation
 
-//Show standard message box using own dialog, because system message box can't be drawn with theme colors.
+//Show standard message box using own dialog with colors of the window theme.
 //Returns zero, if system message box should be used.
 int MessageBoxTheme(HWND hWndParent, const wchar_t *wpText, const wchar_t *wpCaption, UINT uType)
 {
