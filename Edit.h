@@ -1057,6 +1057,7 @@ int GetUserManual(wchar_t *wszManual, int nManualLen);
 void NotifyInitDialogBegin(int nType, HWND hDlg, LPARAM lParam);
 void NotifyInitDialogEnd(int nType, HWND hDlg, LPARAM lParam);
 
+int MessageBoxTheme(HWND hWndParent, const wchar_t *wpText, const wchar_t *wpCaption, UINT uType);
 int MessageBoxCustom(HWND hWndParent, const wchar_t *wpText, const wchar_t *wpCaption, UINT uType, HICON hIcon, BUTTONMESSAGEBOX *bmb);
 BOOL CALLBACK MessageBoxDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 BOOL GetDialogUnits(HDC hDC, HFONT hFont, SCALE *sc);

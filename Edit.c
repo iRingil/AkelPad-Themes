@@ -17446,6 +17446,64 @@ void NotifyInitDialogEnd(int nType, HWND hDlg, LPARAM lParam)
 
 //// System-like MessageBox implementation
 
+//Show standard message box using own dialog, because system message box can't be drawn with theme colors.
+//Returns zero, if system message box should be used.
+int MessageBoxTheme(HWND hWndParent, const wchar_t *wpText, const wchar_t *wpCaption, UINT uType)
+{
+  DIALOGMESSAGEBOX dmb;
+  BUTTONMESSAGEBOX bmb[4];
+  DWORD dwType=uType & MB_TYPEMASK;
+  int nDefault=(uType & MB_DEFMASK) / MB_DEFBUTTON2;
+  int nCount=0;
+  int nResult;
+
+  //Own dialog keeps its data in static variables, so only one can be shown at a time
+  if (!UIThemeIsDrawn() || !wpText || hDlgMsgBox)
+    return 0;
+
+  xmemset(&bmb[0], 0, sizeof(bmb));
+  if (dwType == MB_OK || dwType == MB_OKCANCEL)
+  {
+    bmb[nCount].nButtonControlID=IDOK;
+    bmb[nCount++].wpButtonStr=MAKEINTRESOURCEW(STR_MESSAGEBOX_OK);
+  }
+  else if (dwType == MB_YESNO || dwType == MB_YESNOCANCEL)
+  {
+    bmb[nCount].nButtonControlID=IDYES;
+    bmb[nCount++].wpButtonStr=MAKEINTRESOURCEW(STR_MESSAGEBOX_YES);
+    bmb[nCount].nButtonControlID=IDNO;
+    bmb[nCount++].wpButtonStr=MAKEINTRESOURCEW(STR_MESSAGEBOX_NO);
+  }
+  else return 0;
+
+  if (dwType == MB_OKCANCEL || dwType == MB_YESNOCANCEL)
+  {
+    bmb[nCount].nButtonControlID=IDCANCEL;
+    bmb[nCount++].wpButtonStr=MAKEINTRESOURCEW(STR_MESSAGEBOX_CANCEL);
+  }
+  if (nDefault >= nCount) nDefault=0;
+  bmb[nDefault].dwFlags=BMB_DEFAULT;
+
+  dmb.hWndParent=hWndParent;
+  dmb.wpText=wpText;
+  dmb.wpCaption=wpCaption;
+  dmb.uType=uType;
+  dmb.hIcon=NULL;
+  dmb.bmb=&bmb[0];
+  nResult=(int)API_DialogBoxParam(hLangModule, MAKEINTRESOURCEW(IDD_MESSAGEBOX), hWndParent, (DLGPROC)MessageBoxDlgProc, (LPARAM)&dmb);
+  if (nResult <= 0) return 0;
+
+  //Dialog closed with Esc
+  if (nResult == IDCANCEL)
+  {
+    if (dwType == MB_OK)
+      nResult=IDOK;
+    else if (dwType == MB_YESNO)
+      nResult=IDNO;
+  }
+  return nResult;
+}
+
 int MessageBoxCustom(HWND hWndParent, const wchar_t *wpText, const wchar_t *wpCaption, UINT uType, HICON hIcon, BUTTONMESSAGEBOX *bmb)
 {
   DIALOGMESSAGEBOX dmb;
@@ -23715,6 +23773,8 @@ int API_MessageBox(HWND hWndParent, const wchar_t *wpText, const wchar_t *wpCapt
   nmb.nResult=0;
   if (hMainWnd) SendMessage(hMainWnd, AKDN_MESSAGEBOXBEGIN, 0, (LPARAM)&nmb);
 
+  if (nmb.nResult == 0)
+    nmb.nResult=MessageBoxTheme(nmb.hWndParent, nmb.wpText, nmb.wpCaption, nmb.uType);
   if (nmb.nResult == 0)
     nmb.nResult=MessageBoxW(nmb.hWndParent, nmb.wpText, nmb.wpCaption, nmb.uType);
 
