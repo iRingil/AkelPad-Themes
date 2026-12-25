@@ -7839,6 +7839,7 @@ LRESULT CALLBACK NewButtonDrawProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
       PAINTSTRUCT ps;
       HDC hDC;
       RECT rcButton;
+      BOOL bTheme=UIThemeIsControl(GetParent(hWnd));
 
       if (BeginPaint(hWnd, &ps))
       {
@@ -7848,11 +7849,17 @@ LRESULT CALLBACK NewButtonDrawProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
         //Draw edge
         if ((dwMouseCapture & MSC_BUTTONPRESS) && bMousePush)
         {
-          DrawEdge(hDC, &rcButton, EDGE_SUNKEN, BF_RECT);
+          if (bTheme)
+            UIThemeDrawFrame(hDC, &rcButton, UITC_GRAYTEXT);
+          else
+            DrawEdge(hDC, &rcButton, EDGE_SUNKEN, BF_RECT);
         }
         else if (dwMouseCapture & MSC_BUTTONOVER)
         {
-          DrawEdge(hDC, &rcButton, BDR_RAISEDINNER, BF_RECT);
+          if (bTheme)
+            UIThemeDrawFrame(hDC, &rcButton, UITC_GRAYTEXT);
+          else
+            DrawEdge(hDC, &rcButton, BDR_RAISEDINNER, BF_RECT);
         }
         else
         {
@@ -7863,7 +7870,10 @@ LRESULT CALLBACK NewButtonDrawProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
           }
           else if (lpButtonDrawItem->bd.dwFlags & BIF_ETCHED)
           {
-            DrawEdge(hDC, &rcButton, EDGE_ETCHED, BF_RECT);
+            if (bTheme)
+              UIThemeDrawFrame(hDC, &rcButton, UITC_BORDER);
+            else
+              DrawEdge(hDC, &rcButton, EDGE_ETCHED, BF_RECT);
           }
         }
 
@@ -7894,9 +7904,14 @@ LRESULT CALLBACK NewButtonDrawProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
           //Draw cross
           HPEN hPen;
           HPEN hPenOld;
-          COLORREF crPenColor=GetSysColor(IsWindowEnabled(hWnd)?COLOR_BTNTEXT:COLOR_GRAYTEXT);
+          COLORREF crPenColor;
           int x=(rcButton.right - rcButton.left) / 2 + (bMousePush?1:0);
           int y=(rcButton.bottom - rcButton.top) / 2 + (bMousePush?1:0);
+
+          if (bTheme)
+            crPenColor=UIThemeGetColor(IsWindowEnabled(hWnd)?UITC_FACETEXT:UITC_GRAYTEXT);
+          else
+            crPenColor=GetSysColor(IsWindowEnabled(hWnd)?COLOR_BTNTEXT:COLOR_GRAYTEXT);
 
           if (hPen=CreatePen(PS_SOLID, 0, crPenColor))
           {
