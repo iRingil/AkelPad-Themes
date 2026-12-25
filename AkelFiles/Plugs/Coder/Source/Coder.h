@@ -437,6 +437,7 @@ void StackFreeRTFColors(STACKRTFCOLOR *hStack);
 void SettingsSheet(int nStartPage);
 LRESULT CALLBACK CBTProc(int iCode, WPARAM wParam, LPARAM lParam);
 int CALLBACK PropSheetProc(HWND hDlg, UINT uMsg, LPARAM lParam);
+void SetComboboxHeight(HWND hWndCombo, HWND hWndControl);
 BOOL CALLBACK GeneralSetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 BOOL CALLBACK GeneralVarEditDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 BOOL CALLBACK GeneralLinkDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);

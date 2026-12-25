@@ -1141,6 +1141,20 @@ int CALLBACK PropSheetProc(HWND hDlg, UINT uMsg, LPARAM lParam)
   return TRUE;
 }
 
+void SetComboboxHeight(HWND hWndCombo, HWND hWndControl)
+{
+  RECT rcCombo;
+  RECT rcControl;
+  int nHeight;
+
+  //Height of the combobox depends on font only, so make it the same as height of the nearest control
+  GetWindowRect(hWndCombo, &rcCombo);
+  GetWindowRect(hWndControl, &rcControl);
+  nHeight=(int)SendMessage(hWndCombo, CB_GETITEMHEIGHT, (WPARAM)-1, 0);
+  nHeight+=(rcControl.bottom - rcControl.top) - (rcCombo.bottom - rcCombo.top);
+  SendMessage(hWndCombo, CB_SETITEMHEIGHT, (WPARAM)-1, nHeight);
+}
+
 BOOL CALLBACK GeneralSetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
   static HWND hWndCacheCombo;
@@ -1261,6 +1275,8 @@ BOOL CALLBACK GeneralSetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lP
       SendMessage(hWndVarThemeName, CB_SETCURSEL, (WPARAM)nCurThemeIndex, 0);
       PostMessage(hDlg, WM_COMMAND, MAKELONG(IDC_GENERAL_VARTHEME_NAME, CBN_SELCHANGE), 0);
     }
+    SetComboboxHeight(hWndVarThemeName, hWndVarThemeSave);
+    SetComboboxHeight(hWndCacheCombo, hWndDefaultAliasEdit);
 
     SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
