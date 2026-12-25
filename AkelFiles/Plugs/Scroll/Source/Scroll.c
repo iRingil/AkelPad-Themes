@@ -940,6 +940,7 @@ LRESULT CALLBACK CBTProc(int iCode, WPARAM wParam, LPARAM lParam)
     {
       if (UnhookWindowsHookEx(hHookOptions))
         hHookOptions=NULL;
+      SendMessage(hMainWnd, AKD_SETUIDIALOG, wParam, 0);
     }
     GetWindowRect(hMainWnd, &rcEdit);
     GetWindowRect((HWND)wParam, &rcSheet);
@@ -1019,6 +1020,8 @@ BOOL CALLBACK AutoScrollSetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM
     SetDlgItemInt(hDlg, IDC_AUTOSCROLL_STEPWIDTH_EDIT, nAutoScrollStepWidth, TRUE);
 
     if (!bInitAutoScroll) EnableWindow(hWndAutoScrollTitle, FALSE);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_NOTIFY)
   {
@@ -1060,6 +1063,8 @@ BOOL CALLBACK SyncHorzSetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM l
       EnableWindow(hWndSyncHorzMDI, FALSE);
     if (!bAkelEdit)
       EnableWindow(hWndSyncHorzClone, FALSE);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_NOTIFY)
   {
@@ -1104,6 +1109,8 @@ BOOL CALLBACK SyncVertSetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM l
       EnableWindow(hWndSyncVertMDI, FALSE);
     if (!bAkelEdit)
       EnableWindow(hWndSyncVertClone, FALSE);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_NOTIFY)
   {
@@ -1148,6 +1155,8 @@ BOOL CALLBACK NoScrollSetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM l
       SendMessage(hWndRedo, BM_SETCHECK, BST_CHECKED, 0);
     if (dwNoScroll & NS_SELECTALL)
       SendMessage(hWndSelectAll, BM_SETCHECK, BST_CHECKED, 0);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_NOTIFY)
   {
@@ -1198,6 +1207,8 @@ BOOL CALLBACK AlignCaretSetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM
     SetDlgItemInt(hDlg, IDC_ALIGNCARET_OFFSETY_EDIT, nAlignCaretOffsetY, TRUE);
 
     if (!bInitAlignCaret) EnableWindow(hWndAlignCaretTitle, FALSE);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_NOTIFY)
   {
@@ -1269,6 +1280,8 @@ BOOL CALLBACK AutoFocusSetupDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
     SendMessage(hDlg, WM_COMMAND, IDC_AUTOFOCUS_MOVESCROLLBAR, 0);
     SendMessage(hDlg, WM_COMMAND, IDC_AUTOFOCUS_MOVEWITHSHIFT, 0);
     SendMessage(hDlg, WM_COMMAND, IDC_AUTOFOCUS_SWITCHTAB, 0);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {
