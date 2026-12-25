@@ -404,7 +404,13 @@ HANDLE CreateEditWindow(HWND hWndParent, HWND hWndEditPMDI)
         aecDefault.dwFlags=AECLR_ALL;
         SendMessage((HWND)hResult, AEM_GETCOLORS, 0, (LPARAM)&aecDefault);
         if (!fdDefault.aec.dwFlags)
-          xmemcpy(&fdDefault.aec, &aecDefault, sizeof(AECOLORS));
+        {
+          //Edit colors are not saved, so use colors of the window theme
+          if (lpUITheme=UIThemeGetCurrent())
+            xmemcpy(&fdDefault.aec, &lpUITheme->aec, sizeof(AECOLORS));
+          else
+            xmemcpy(&fdDefault.aec, &aecDefault, sizeof(AECOLORS));
+        }
 
         //Standard theme
         API_LoadString(hLangModule, STR_STANDARDTHEME, wbuf, BUFFER_SIZE);
