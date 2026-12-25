@@ -2313,7 +2313,9 @@ LRESULT CALLBACK UIThemeStaticProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
       dwFormat|=DT_CENTER;
     else if (dwType == SS_RIGHT)
       dwFormat|=DT_RIGHT;
-    if (dwType != SS_LEFTNOWORDWRAP)
+    if (dwStyle & SS_CENTERIMAGE)
+      dwFormat|=DT_SINGLELINE|DT_VCENTER;
+    else if (dwType != SS_LEFTNOWORDWRAP)
       dwFormat|=DT_WORDBREAK;
     if (dwStyle & SS_NOPREFIX)
       dwFormat|=DT_NOPREFIX;
