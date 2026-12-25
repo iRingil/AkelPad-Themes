@@ -17474,6 +17474,8 @@ BOOL CALLBACK MessageBoxDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lPar
   {
     BUTTONMESSAGEBOX *lpButton;
     RECT rcDlg;
+    RECT rcWindow;
+    RECT rcClient;
     RECT rcTextOut;
     SIZE sizeString;
     POINT ptCursor;
@@ -17626,7 +17628,14 @@ BOOL CALLBACK MessageBoxDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lPar
 
     //MessageBox position
     rcDlg.right=max(nButtonsWidth + nButtonOffset * 2, rcTextOut.right + nButtonOffset);
-    rcDlg.bottom=nButtonY + nButtonHeight + nButtonHeight / 2 + GetSystemMetrics(SM_CYCAPTION) + GetSystemMetrics(SM_CYFIXEDFRAME) * 2;
+    rcDlg.bottom=nButtonY + nButtonHeight + nButtonHeight / 2;
+    nButtonX=rcDlg.right / 2 - nButtonsWidth / 2;
+
+    //Client size to window size
+    GetWindowRect(hDlg, &rcWindow);
+    GetClientRect(hDlg, &rcClient);
+    rcDlg.right+=RectW(&rcWindow) - rcClient.right;
+    rcDlg.bottom+=RectH(&rcWindow) - rcClient.bottom;
     rcDlg.left=GetSystemMetrics(SM_CXSCREEN) / 2 - rcDlg.right / 2;
     rcDlg.top=GetSystemMetrics(SM_CYSCREEN) / 2 - rcDlg.bottom / 2;
     if (rcDlg.left < 0) rcDlg.left=0;
@@ -17634,8 +17643,6 @@ BOOL CALLBACK MessageBoxDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lPar
     SetWindowPos(hDlg, NULL, rcDlg.left, rcDlg.top, rcDlg.right, rcDlg.bottom, SWP_NOZORDER|SWP_NOACTIVATE);
 
     //MessageBox buttons
-    nButtonX=rcDlg.right / 2 - nButtonsWidth / 2 - GetSystemMetrics(SM_CXFIXEDFRAME);
-
     for (lpButton=lpDialog->bmb; lpButton->wpButtonStr; ++lpButton)
     {
       dwStyle=WS_CHILD|WS_VISIBLE|WS_TABSTOP;
