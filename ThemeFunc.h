@@ -31,6 +31,7 @@
  * UIThemeFromColors, UIThemeSysColor, UIThemeSysColorBrush      *
  * UIThemeSetSysColors, UIThemeRecolorDC                         *
  * UIThemeRecolorMenuArrow, UIThemeMenuProc, UIThemeListProc     *
+ * UIThemeDrawTrackbar                                           *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
@@ -175,6 +176,7 @@ LRESULT UIThemeCallProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 BOOL UIThemeIsControl(HWND hWnd);
 void UIThemeDrawFrame(HDC hDC, const RECT *rc, int nColor);
 void UIThemeDrawGrip(HDC hDC, const RECT *rcClient);
+LRESULT UIThemeDrawTrackbar(NMCUSTOMDRAW *nmcd);
 LRESULT CALLBACK UIThemeDialogProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK UIThemeEdgeProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK UIThemeListProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
@@ -1859,6 +1861,29 @@ void UIThemeDrawGrip(HDC hDC, const RECT *rcClient)
 
 /********************************************************************
  *
+ *  UIThemeDrawTrackbar
+ *
+ *Draw channel of the trackbar control with colors of the current theme.
+ *
+ *[in] NMCUSTOMDRAW *nmcd  Parameter of the NM_CUSTOMDRAW notification.
+ *
+ *Returns: notification result, see CDRF_* defines.
+ ********************************************************************/
+LRESULT UIThemeDrawTrackbar(NMCUSTOMDRAW *nmcd)
+{
+  if (nmcd->dwDrawStage == CDDS_PREPAINT)
+    return CDRF_NOTIFYITEMDRAW;
+  if (nmcd->dwDrawStage == CDDS_ITEMPREPAINT && nmcd->dwItemSpec == TBCD_CHANNEL)
+  {
+    FillRect(nmcd->hdc, &nmcd->rc, hUIThemeWindowBrush);
+    UIThemeDrawFrame(nmcd->hdc, &nmcd->rc, UITC_BORDER);
+    return CDRF_SKIPDEFAULT;
+  }
+  return CDRF_DODEFAULT;
+}
+
+/********************************************************************
+ *
  *  UIThemeDialogProc
  *
  *Dialog procedure. Set colors of the dialog and its controls.
@@ -1900,6 +1925,20 @@ LRESULT CALLBACK UIThemeDialogProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
       GetClientRect(hWnd, &rcClient);
       FillRect((HDC)wParam, &rcClient, hUIThemeFaceBrush);
       return 1;
+    }
+    else if (uMsg == WM_NOTIFY && ((NMHDR *)lParam)->code == NM_CUSTOMDRAW)
+    {
+      LRESULT lResult;
+      wchar_t wszClass[MAX_PATH];
+
+      //Dialog can draw control itself
+      if (lResult=UIThemeCallProc(hWnd, uMsg, wParam, lParam))
+        return lResult;
+
+      GetClassNameW(((NMHDR *)lParam)->hwndFrom, wszClass, MAX_PATH);
+      if (!xstrcmpiW(wszClass, L"msctls_trackbar32"))
+        return UIThemeDrawTrackbar((NMCUSTOMDRAW *)lParam);
+      return lResult;
     }
     else if (uMsg == WM_PAINT)
     {
@@ -3162,6 +3201,11 @@ BOOL CALLBACK UIThemeEnumControlsProc(HWND hWnd, LPARAM lParam)
   {
     UIThemeSetScroll(hWnd);
     UIThemeSubclass(hWnd, UIThemeSpinProc);
+  }
+  else if (!xstrcmpiW(wszClass, L"msctls_trackbar32"))
+  {
+    //Control keeps its picture, so make it draw a new one
+    SendMessage(hWnd, WM_THEMECHANGED, 0, 0);
   }
   else if (!xstrcmpiW(wszClass, L"ComboBoxEx32"))
   {
