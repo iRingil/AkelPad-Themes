@@ -182,6 +182,7 @@ typedef struct {
 
 //Functions prototypes
 DWORD WINAPI ThreadProc(LPVOID lpParameter);
+void SetDialogTheme(HWND hDlg, HWND hWndList);
 LRESULT CALLBACK MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 BOOL CALLBACK StopDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 BOOL CALLBACK ViewDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
@@ -251,6 +252,7 @@ STACKKEY hRecordStack={0};
 STACKKEY hLastMacroStack={0};
 HWND hWndMainDlg=NULL;
 HWND hWndStopDlg=NULL;
+HWND hWndViewDlg=NULL;
 HWND hWndMacrosList=NULL;
 RECT rcMainMinMaxDialog={253, 352, 0, 0};
 RECT rcMainCurrentDialog={0};
@@ -485,6 +487,18 @@ DWORD WINAPI ThreadProc(LPVOID lpParameter)
   return 0;
 }
 
+void SetDialogTheme(HWND hDlg, HWND hWndList)
+{
+  if (hDlg)
+  {
+    //AkelPad removes grid lines if window theme is active, so restore them for the standard theme
+    if (hWndList)
+      SendMessage(hWndList, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_GRIDLINES, LVS_EX_GRIDLINES);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
+  }
+}
+
 LRESULT CALLBACK MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
   static HICON hPluginIcon;
@@ -587,6 +601,8 @@ LRESULT CALLBACK MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     FillMacroList(hWndMacrosList);
     SendMessage(hDlg, AKDLL_UPDATE, 0, 0);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == AKDLL_UPDATE)
   {
@@ -957,6 +973,7 @@ BOOL CALLBACK StopDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       if (SendMessage(hMainWnd, AKD_GETEDITINFO, (WPARAM)NULL, (LPARAM)&ei))
         PosWindowToCorner(ei.hWndEdit, hDlg);
     }
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
 
     ShowWindow(hWndMainDlg, SW_HIDE);
     PostMessage(hDlg, WM_COMMAND, IDC_RECORD, 0);
@@ -1021,6 +1038,7 @@ BOOL CALLBACK ViewDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     SendMessage(hDlg, WM_SETICON, ICON_BIG, (LPARAM)hPluginIcon);
 
     mf=(MACROFILE *)lParam;
+    hWndViewDlg=hDlg;
     hWndSendKeysEdit=GetDlgItem(hDlg, IDC_SENDKEYS);
     hWndExportButton=GetDlgItem(hDlg, IDC_EXPORT);
     hWndKeyactList=GetDlgItem(hDlg, IDC_KEYACT_LIST);
@@ -1062,6 +1080,7 @@ BOOL CALLBACK ViewDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       if (!nSendKeysLen)
         EnableWindow(hWndExportButton, FALSE);
     }
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -1142,6 +1161,8 @@ BOOL CALLBACK ViewDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
   }
   else if (uMsg == WM_DESTROY)
   {
+    hWndViewDlg=NULL;
+
     //Destroy plugin icon
     DestroyIcon(hPluginIcon);
   }
@@ -1953,6 +1974,12 @@ LRESULT CALLBACK NewMainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         PosWindowToCorner(ei.hWndEdit, hWndStopDlg);
       return lResult;
     }
+  }
+  else if (uMsg == AKDN_UITHEME)
+  {
+    SetDialogTheme(hWndMainDlg, hWndMacrosList);
+    SetDialogTheme(hWndStopDlg, NULL);
+    SetDialogTheme(hWndViewDlg, GetDlgItem(hWndViewDlg, IDC_KEYACT_LIST));
   }
   else if (uMsg == AKDN_SEARCH_ENDED)
   {
