@@ -260,6 +260,8 @@ int CBTMessageBox(HWND hWnd, const wchar_t *wpText, const wchar_t *wpCaption, UI
 
 LRESULT CALLBACK CBTMessageBoxProc(INT nCode, WPARAM wParam, LPARAM lParam)
 {
+  LRESULT lResult;
+
   if (nCode == HCBT_ACTIVATE)
   {
     if (GetDlgItem((HWND)wParam, IDYES))
@@ -268,9 +270,12 @@ LRESULT CALLBACK CBTMessageBoxProc(INT nCode, WPARAM wParam, LPARAM lParam)
       SetDlgItemTextWide((HWND)wParam, IDNO, GetLangStringW(wLangModule, STRID_EDIT));
     if (GetDlgItem((HWND)wParam, IDCANCEL))
       SetDlgItemTextWide((HWND)wParam, IDCANCEL, GetLangStringW(wLangModule, STRID_CONTINUE));
+
+    //Window theme is set in the next hook
+    lResult=CallNextHookEx(hHookMessageBox, nCode, wParam, lParam);
     UnhookWindowsHookEx(hHookMessageBox);
     hHookMessageBox=NULL;
-    return 0;
+    return lResult;
   }
   else return CallNextHookEx(hHookMessageBox, nCode, wParam, lParam);
 }

@@ -2196,6 +2196,7 @@ DWORD WINAPI ExecThreadProc(LPVOID lpParameter)
   SCRIPTTHREAD *lpScriptThread;
   HANDLE hThread=hExecThread;
   DWORD dwThreadID=GetCurrentThreadId();
+  HHOOK hHookThread=NULL;
   int nExecType=es->nExecType;
   BOOL bExecuted=FALSE;
 
@@ -2210,6 +2211,10 @@ DWORD WINAPI ExecThreadProc(LPVOID lpParameter)
     if (dwGlobalDebugJIT & JIT_DEBUG)
       lpScriptThread->dwDebugJIT=dwGlobalDebugJIT;
     lpScriptThread->pcs=es->pcs;
+
+    //Message boxes of the main thread are drawn by the program
+    if (nExecType != DLLA_SCRIPTS_EXECMAINTHREAD)
+      hHookThread=SetWindowsHookEx(WH_CBT, CBTThreadProc, NULL, dwThreadID);
 
     if (es->wpScript)
     {
@@ -2380,6 +2385,8 @@ DWORD WINAPI ExecThreadProc(LPVOID lpParameter)
 
     FreeScriptResources(lpScriptThread, (lpScriptThread->dwDebug & DBG_MEMLEAK));
     StackDeleteScriptThread(lpScriptThread);
+    if (hHookThread)
+      UnhookWindowsHookEx(hHookThread);
 
     if (bExecuted)
     {
@@ -2406,6 +2413,22 @@ DWORD WINAPI ExecThreadProc(LPVOID lpParameter)
     }
   }
   return 0;
+}
+
+LRESULT CALLBACK CBTThreadProc(int iCode, WPARAM wParam, LPARAM lParam)
+{
+  wchar_t wszClass[MAX_PATH];
+
+  if (iCode == HCBT_ACTIVATE)
+  {
+    //Draw system message box with colors of the window theme
+    if ((HMODULE)GetWindowLongPtrWide((HWND)wParam, GWLP_HINSTANCE) == GetModuleHandleWide(L"user32.dll"))
+    {
+      if (GetClassNameW((HWND)wParam, wszClass, MAX_PATH) && !xstrcmpiW(wszClass, L"#32770"))
+        SendMessage(hMainWnd, AKD_SETUIDIALOG, wParam, 0);
+    }
+  }
+  return CallNextHookEx(NULL, iCode, wParam, lParam);
 }
 
 SCRIPTTHREAD* StackInsertScriptThread(HTHREADSTACK *hStack)

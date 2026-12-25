@@ -319,6 +319,7 @@ void StackFreeEngines(HENGINESTACK *hStack);
 int EditScript(wchar_t *wpScript);
 void ExecScript(wchar_t *wpScript, wchar_t *wszArguments, int nExecType, PLUGINCALLSENDW *pcs);
 DWORD WINAPI ExecThreadProc(LPVOID lpParameter);
+LRESULT CALLBACK CBTThreadProc(int iCode, WPARAM wParam, LPARAM lParam);
 SCRIPTTHREAD* StackInsertScriptThread(HTHREADSTACK *hStack);
 SCRIPTTHREAD* StackGetScriptThreadCurrent();
 SCRIPTTHREAD* StackGetScriptThreadByID(HTHREADSTACK *hStack, DWORD dwThreadID);
