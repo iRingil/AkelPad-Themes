@@ -181,7 +181,13 @@ typedef struct {
   const char *pCmdName;  //Command name
 } CMDLIST;
 
+//Colors of the main list, see GetListColor
+#define LCLR_BK      0  //Background of the marked hotkey.
+#define LCLR_EXISTS  1  //Hotkey is already used by plugin.
+#define LCLR_GLOBAL  2  //Global hotkey.
+
 //Functions prototypes
+COLORREF GetListColor(int nColor);
 BOOL CALLBACK MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 LRESULT CALLBACK NewMainFilterProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 void HotkeyListFill(HWND hWnd, HSTACK *hStack, const wchar_t *wpFilter);
@@ -527,6 +533,32 @@ void __declspec(dllexport) Main(PLUGINDATA *pd)
   pd->nUnload=UD_NONUNLOAD_ACTIVE;
 }
 
+COLORREF GetListColor(int nColor)
+{
+  //Old AkelPad version returns zero (UITT_STANDARD)
+  int nType=(int)SendMessage(hMainWnd, AKD_GETUITHEME, 0, 0);
+
+  if (nColor == LCLR_EXISTS)
+  {
+    if (nType == UITT_DARK)
+      return RGB(0xFF, 0x80, 0x80);
+    if (nType == UITT_LIGHT)
+      return RGB(0xC0, 0x00, 0x00);
+    return RGB(0xFF, 0x00, 0x00);
+  }
+  if (nColor == LCLR_GLOBAL)
+  {
+    if (nType == UITT_DARK)
+      return RGB(0x80, 0xC0, 0xFF);
+    if (nType == UITT_LIGHT)
+      return RGB(0x00, 0x00, 0xC0);
+    return RGB(0x00, 0x00, 0xFF);
+  }
+  if (nType != UITT_STANDARD)
+    return (COLORREF)SendMessage(hMainWnd, AKD_GETUICOLOR, UITC_WINDOW, 0);
+  return RGB(0xFF, 0xFF, 0xFF);
+}
+
 BOOL CALLBACK MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
   static HICON hPluginIcon;
@@ -658,6 +690,8 @@ BOOL CALLBACK MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     lpOldMainFilterProc=(WNDPROC)GetWindowLongPtrWide(hWndFilter, GWLP_WNDPROC);
     SetWindowLongPtrWide(hWndFilter, GWLP_WNDPROC, (UINT_PTR)NewMainFilterProc);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_CONTEXTMENU)
   {
@@ -831,13 +865,13 @@ BOOL CALLBACK MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
             if (SendMessage(hMainWnd, AKD_DLLFINDW, (WPARAM)NULL, hiElement->dwHotkey))
             {
-              lplvcd->clrText=RGB(0xFF, 0x00, 0x00);
-              lplvcd->clrTextBk=RGB(0xFF, 0xFF, 0xFF);
+              lplvcd->clrText=GetListColor(LCLR_EXISTS);
+              lplvcd->clrTextBk=GetListColor(LCLR_BK);
             }
             else if (hiElement->bGlobal)
             {
-              lplvcd->clrText=RGB(0x00, 0x00, 0xFF);
-              lplvcd->clrTextBk=RGB(0xFF, 0xFF, 0xFF);
+              lplvcd->clrText=GetListColor(LCLR_GLOBAL);
+              lplvcd->clrTextBk=GetListColor(LCLR_BK);
             }
           }
           lResult=CDRF_DODEFAULT;
@@ -1327,6 +1361,8 @@ BOOL CALLBACK InputDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     dwHotkey=(DWORD)SendMessage(hWndHotkey, HKM_GETHOTKEY, 0, 0);
     SetDlgItemInt(hDlg, IDC_INPUTBOX_EDIT, dwHotkey, FALSE);
     if (bGlobalState) SendMessage(hWndCheck, BM_SETCHECK, BST_CHECKED, 0);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_COMMAND)
   {
@@ -1411,6 +1447,8 @@ BOOL CALLBACK AllKeysDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     lpOldAllKeysFilterProc=(WNDPROC)GetWindowLongPtrWide(hWndFilter, GWLP_WNDPROC);
     SetWindowLongPtrWide(hWndFilter, GWLP_WNDPROC, (UINT_PTR)NewAllKeysFilterProc);
+
+    SendMessage(hMainWnd, AKD_SETUIDIALOG, (WPARAM)hDlg, 0);
   }
   else if (uMsg == WM_NOTIFY)
   {
