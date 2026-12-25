@@ -1107,9 +1107,7 @@ BOOL CALLBACK ViewDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
       efn.Flags        =OFN_HIDEREADONLY|OFN_PATHMUSTEXIST|OFN_ENABLESIZING|OFN_OVERWRITEPROMPT;
       efn.lpstrDefExt  =L"js";
 
-      GetSaveFileNameWide(&efn);
-
-      if (*wszScriptFile)
+      if (GetSaveFileNameWide(&efn))
       {
         if ((hFile=CreateFileWide(wszScriptFile, GENERIC_WRITE, FILE_SHARE_READ|FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL)) != INVALID_HANDLE_VALUE)
         {
