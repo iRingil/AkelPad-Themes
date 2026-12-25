@@ -28,7 +28,8 @@
  * UIThemeSetFileList, UIThemeGetBkShare, UIThemeFileListProc    *
  * UIThemeFileViewProc, UIThemeIsMessageBox                      *
  * UIThemeMessageBoxProc, UIThemeMixColors, UIThemeGetBrightness *
- * UIThemeFromColors                                             *
+ * UIThemeFromColors, UIThemeSysColor, UIThemeSysColorBrush      *
+ * UIThemeSetSysColors                                           *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
@@ -146,6 +147,9 @@ BOOL UIThemeFromColors(UITHEME *lpTheme, const AECOLORS *aec);
 int UIThemeGetType();
 COLORREF UIThemeGetColor(int nColor);
 BOOL UIThemeSet(HWND hWnd, const UITHEME *lpTheme);
+DWORD WINAPI UIThemeSysColor(int nIndex);
+HBRUSH WINAPI UIThemeSysColorBrush(int nIndex);
+void UIThemeSetSysColors(HMODULE hModule);
 void UIThemeApply(HWND hWnd);
 BOOL UIThemeDrawMenuBitmap(HDC hDC, HMENU hMenu, int nPosition, const RECT *rcItem, COLORREF crText);
 BOOL UIThemeMessages(HWND hWnd, HWND hWndMdiClient, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT *lResult);
@@ -352,6 +356,7 @@ static HRESULT (WINAPI *GetThemePartSizePtr)(HTHEME_UI, HDC, int, int, const REC
 //Dialog brushes
 static HBRUSH hUIThemeFaceBrush=NULL;
 static HBRUSH hUIThemeWindowBrush=NULL;
+static HBRUSH hUIThemeSelectionBrush=NULL;
 
 //Button of the MDI child window that is under cursor
 static HWND hWndUIThemeHot=NULL;
@@ -576,7 +581,9 @@ BOOL UIThemeSet(HWND hWnd, const UITHEME *lpTheme)
   if (hUIThemeFaceBrush) DeleteObject(hUIThemeFaceBrush);
   if (hUIThemeWindowBrush) DeleteObject(hUIThemeWindowBrush);
   hUIThemeFaceBrush=CreateSolidBrush(UIThemeGetColor(UITC_FACE));
+  if (hUIThemeSelectionBrush) DeleteObject(hUIThemeSelectionBrush);
   hUIThemeWindowBrush=CreateSolidBrush(UIThemeGetColor(UITC_WINDOW));
+  hUIThemeSelectionBrush=CreateSolidBrush(UIThemeGetColor(UITC_SELECTION));
 
   UIThemeApply(hWnd);
   UIThemeSetTips();
@@ -617,6 +624,91 @@ void UIThemeSetCaption(HWND hWnd)
 
 /********************************************************************
  *
+ *  UIThemeSysColor
+ *
+ *Get system color for the common controls. Selection has color of the current theme.
+ *
+ *[in] int nIndex  See COLOR_* defines.
+ *
+ *Returns: color.
+ ********************************************************************/
+DWORD WINAPI UIThemeSysColor(int nIndex)
+{
+  if (lpUIThemeCurrent)
+  {
+    if (nIndex == COLOR_HIGHLIGHT)
+      return UIThemeGetColor(UITC_SELECTION);
+    if (nIndex == COLOR_HIGHLIGHTTEXT)
+      return UIThemeGetColor(UITC_SELECTIONTEXT);
+  }
+  return GetSysColor(nIndex);
+}
+
+/********************************************************************
+ *
+ *  UIThemeSysColorBrush
+ *
+ *Get system brush for the common controls. Selection has color of the current theme.
+ *
+ *[in] int nIndex  See COLOR_* defines.
+ *
+ *Returns: brush.
+ ********************************************************************/
+HBRUSH WINAPI UIThemeSysColorBrush(int nIndex)
+{
+  if (lpUIThemeCurrent && nIndex == COLOR_HIGHLIGHT && hUIThemeSelectionBrush)
+    return hUIThemeSelectionBrush;
+  return GetSysColorBrush(nIndex);
+}
+
+/********************************************************************
+ *
+ *  UIThemeSetSysColors
+ *
+ *Replace functions that module uses to get system colors.
+ *
+ *[in] HMODULE hModule  Module handle.
+ ********************************************************************/
+void UIThemeSetSysColors(HMODULE hModule)
+{
+  IMAGE_NT_HEADERS *lpHeaders;
+  IMAGE_DATA_DIRECTORY *lpDirectory;
+  IMAGE_IMPORT_DESCRIPTOR *lpImport;
+  IMAGE_THUNK_DATA *lpThunk;
+  HMODULE hUser32=GetModuleHandleA("user32.dll");
+  FARPROC lpfnColor=GetProcAddress(hUser32, "GetSysColor");
+  FARPROC lpfnBrush=GetProcAddress(hUser32, "GetSysColorBrush");
+  FARPROC lpfnNew;
+  BYTE *lpBase=(BYTE *)hModule;
+  DWORD dwProtect;
+
+  if (!lpBase) return;
+  lpHeaders=(IMAGE_NT_HEADERS *)(lpBase + ((IMAGE_DOS_HEADER *)lpBase)->e_lfanew);
+  lpDirectory=&lpHeaders->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+  if (!lpDirectory->VirtualAddress) return;
+
+  for (lpImport=(IMAGE_IMPORT_DESCRIPTOR *)(lpBase + lpDirectory->VirtualAddress); lpImport->Name; ++lpImport)
+  {
+    for (lpThunk=(IMAGE_THUNK_DATA *)(lpBase + lpImport->FirstThunk); lpThunk->u1.Function; ++lpThunk)
+    {
+      if ((FARPROC)lpThunk->u1.Function == lpfnColor)
+        lpfnNew=(FARPROC)UIThemeSysColor;
+      else if ((FARPROC)lpThunk->u1.Function == lpfnBrush)
+        lpfnNew=(FARPROC)UIThemeSysColorBrush;
+      else
+        continue;
+
+      if (VirtualProtect(&lpThunk->u1.Function, sizeof(lpfnNew), PAGE_READWRITE, &dwProtect))
+      {
+        *(FARPROC *)&lpThunk->u1.Function=lpfnNew;
+        VirtualProtect(&lpThunk->u1.Function, sizeof(lpfnNew), dwProtect, &dwProtect);
+      }
+    }
+  }
+}
+
+/********************************************************************
+ *
  *  UIThemeApply
  *
  *Apply current theme to the window caption and menus.
@@ -639,6 +731,7 @@ void UIThemeApply(HWND hWnd)
     DWORD dwBuild=0;
 
     bUIThemeInit=TRUE;
+    UIThemeSetSysColors(GetModuleHandleA("comctl32.dll"));
 
     if (hModule=GetModuleHandleA("ntdll.dll"))
     {
