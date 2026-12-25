@@ -5,7 +5,8 @@
  *Functions:                                                     *
  * UIThemeGetByIndex, UIThemeGetByName, UIThemeGetCurrent        *
  * UIThemeGetType, UIThemeGetColor, UIThemeSet, UIThemeApply     *
- * UIThemeDrawMenuBitmap, UIThemeMessages                        *
+ * UIThemeDrawMenuBitmap, UIThemeMessages, UIThemeIsDrawn        *
+ * UIThemeFillRect, UIThemeStatusMessages                        *
  *****************************************************************/
 
 #ifndef _THEMEFUNC_H_
@@ -58,10 +59,16 @@ BOOL UIThemeSet(HWND hWnd, const UITHEME *lpTheme);
 void UIThemeApply(HWND hWnd);
 BOOL UIThemeDrawMenuBitmap(HDC hDC, HMENU hMenu, int nPosition, const RECT *rcItem, COLORREF crText);
 BOOL UIThemeMessages(HWND hWnd, HWND hWndMdiClient, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT *lResult);
+BOOL UIThemeIsDrawn();
+void UIThemeFillRect(HDC hDC, int nLeft, int nTop, int nRight, int nBottom, int nColor);
+BOOL UIThemeStatusMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT *lResult);
 
 #endif //_THEMEFUNC_H_
 
 #ifdef THEME_FUNCTIONS
+
+//Process
+extern HANDLE hHeap;
 
 //System colors that used when standard theme is active. Order is the same as in UITC_* defines.
 static const int nUISysColors[UITC_COUNT]={COLOR_BTNFACE,
@@ -566,6 +573,201 @@ BOOL UIThemeMessages(HWND hWnd, HWND hWndMdiClient, UINT uMsg, WPARAM wParam, LP
         ReleaseDC(hWnd, hDC);
       }
     }
+    return TRUE;
+  }
+  return FALSE;
+}
+
+/********************************************************************
+ *
+ *  UIThemeIsDrawn
+ *
+ *Check that controls must be drawn with colors of the current theme.
+ *
+ *Returns: TRUE   draw with theme colors.
+ *         FALSE  standard theme is active or system is older than Windows 10 1903.
+ ********************************************************************/
+BOOL UIThemeIsDrawn()
+{
+  return (lpUIThemeCurrent && SetPreferredAppModePtr);
+}
+
+/********************************************************************
+ *
+ *  UIThemeFillRect
+ *
+ *Fill rectangle with color of the current theme.
+ *
+ *[in] HDC hDC      Device context.
+ *[in] int nLeft    Left coordinate.
+ *[in] int nTop     Top coordinate.
+ *[in] int nRight   Right coordinate.
+ *[in] int nBottom  Bottom coordinate.
+ *[in] int nColor   See UITC_* defines.
+ ********************************************************************/
+void UIThemeFillRect(HDC hDC, int nLeft, int nTop, int nRight, int nBottom, int nColor)
+{
+  RECT rc;
+  HBRUSH hBrush;
+
+  rc.left=nLeft;
+  rc.top=nTop;
+  rc.right=nRight;
+  rc.bottom=nBottom;
+
+  if (hBrush=CreateSolidBrush(UIThemeGetColor(nColor)))
+  {
+    FillRect(hDC, &rc, hBrush);
+    DeleteObject(hBrush);
+  }
+}
+
+/********************************************************************
+ *
+ *  UIThemeStatusMessages
+ *
+ *Draw status bar with colors of the current theme.
+ *
+ *[in] HWND hWnd          Status bar handle.
+ *[in] UINT uMsg          Message.
+ *[in] WPARAM wParam      First message parameter.
+ *[in] LPARAM lParam      Second message parameter.
+ *[out] LRESULT *lResult  Message result.
+ *
+ *Returns: TRUE   message is processed.
+ *         FALSE  message is not processed.
+ ********************************************************************/
+BOOL UIThemeStatusMessages(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT *lResult)
+{
+  if (!UIThemeIsDrawn())
+    return FALSE;
+
+  if (uMsg == WM_ERASEBKGND)
+  {
+    *lResult=1;
+    return TRUE;
+  }
+  else if (uMsg == WM_SIZE)
+  {
+    //Size grip is moved
+    InvalidateRect(hWnd, NULL, FALSE);
+  }
+  else if (uMsg == WM_PAINT)
+  {
+    PAINTSTRUCT ps;
+    DRAWITEMSTRUCT dis;
+    RECT rcClient;
+    RECT rcPart;
+    HDC hDC;
+    HBITMAP hBitmap;
+    HBITMAP hBitmapOld;
+    HFONT hFont;
+    HFONT hFontOld=NULL;
+    HICON hIcon;
+    wchar_t *wszText;
+    wchar_t *wpText;
+    LRESULT lTextData;
+    DWORD dwLength;
+    DWORD dwFormat;
+    int nPartCount;
+    int nSize;
+    int nDot;
+    int i;
+    int x;
+    int y;
+
+    if (BeginPaint(hWnd, &ps))
+    {
+      GetClientRect(hWnd, &rcClient);
+      hDC=CreateCompatibleDC(ps.hdc);
+      hBitmap=CreateCompatibleBitmap(ps.hdc, rcClient.right, rcClient.bottom);
+      hBitmapOld=(HBITMAP)SelectObject(hDC, hBitmap);
+      if (hFont=(HFONT)SendMessage(hWnd, WM_GETFONT, 0, 0))
+        hFontOld=(HFONT)SelectObject(hDC, hFont);
+      SetBkMode(hDC, TRANSPARENT);
+      SetTextColor(hDC, UIThemeGetColor(UITC_FACETEXT));
+
+      UIThemeFillRect(hDC, 0, 0, rcClient.right, rcClient.bottom, UITC_FACE);
+      UIThemeFillRect(hDC, 0, 0, rcClient.right, 1, UITC_BORDER);
+
+      //Parts
+      nPartCount=(int)SendMessage(hWnd, SB_GETPARTS, 0, 0);
+
+      for (i=0; i < nPartCount; ++i)
+      {
+        if (!SendMessage(hWnd, SB_GETRECT, i, (LPARAM)&rcPart))
+          continue;
+        if (i < nPartCount - 1)
+          UIThemeFillRect(hDC, rcPart.right, rcPart.top, rcPart.right + 1, rcPart.bottom, UITC_BORDER);
+
+        dwLength=(DWORD)SendMessage(hWnd, SB_GETTEXTLENGTHW, i, 0);
+
+        if (wszText=(wchar_t *)API_HeapAlloc(hHeap, HEAP_ZERO_MEMORY, (LOWORD(dwLength) + 1) * sizeof(wchar_t)))
+        {
+          lTextData=SendMessage(hWnd, SB_GETTEXTW, i, (LPARAM)wszText);
+
+          if (HIWORD(dwLength) & SBT_OWNERDRAW)
+          {
+            xmemset(&dis, 0, sizeof(DRAWITEMSTRUCT));
+            dis.CtlID=GetDlgCtrlID(hWnd);
+            dis.itemID=i;
+            dis.hwndItem=hWnd;
+            dis.hDC=hDC;
+            dis.rcItem=rcPart;
+            dis.itemData=lTextData;
+            SendMessage(GetParent(hWnd), WM_DRAWITEM, dis.CtlID, (LPARAM)&dis);
+          }
+          else
+          {
+            rcPart.left+=2;
+
+            if (hIcon=(HICON)SendMessage(hWnd, SB_GETICON, i, 0))
+            {
+              x=GetSystemMetrics(SM_CXSMICON);
+              y=GetSystemMetrics(SM_CYSMICON);
+              DrawIconEx(hDC, rcPart.left, (rcPart.top + rcPart.bottom - y) / 2, hIcon, x, y, 0, NULL, DI_NORMAL);
+              rcPart.left+=x + 2;
+            }
+
+            //One leading tab centers the text, two leading tabs align it to the right
+            wpText=wszText;
+            dwFormat=DT_LEFT;
+            if (*wpText == L'\t')
+            {
+              dwFormat=DT_CENTER;
+              if (*++wpText == L'\t')
+              {
+                dwFormat=DT_RIGHT;
+                ++wpText;
+              }
+            }
+            DrawTextW(hDC, wpText, -1, &rcPart, dwFormat|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
+          }
+          API_HeapFree(hHeap, 0, (LPVOID)wszText);
+        }
+      }
+
+      //Size grip
+      if ((GetWindowLongPtrA(hWnd, GWL_STYLE) & SBARS_SIZEGRIP) && !IsZoomed(GetParent(hWnd)))
+      {
+        nSize=GetSystemMetrics(SM_CXVSCROLL) / 5;
+        nDot=(nSize + 1) / 2;
+
+        for (y=0; y < 3; ++y)
+        {
+          for (x=0; x < 3 - y; ++x)
+            UIThemeFillRect(hDC, rcClient.right - (x + 1) * nSize, rcClient.bottom - (y + 1) * nSize, rcClient.right - (x + 1) * nSize + nDot, rcClient.bottom - (y + 1) * nSize + nDot, UITC_GRAYTEXT);
+        }
+      }
+
+      BitBlt(ps.hdc, 0, 0, rcClient.right, rcClient.bottom, hDC, 0, 0, SRCCOPY);
+      if (hFontOld) SelectObject(hDC, hFontOld);
+      SelectObject(hDC, hBitmapOld);
+      DeleteObject(hBitmap);
+      DeleteDC(hDC);
+      EndPaint(hWnd, &ps);
+    }
+    *lResult=0;
     return TRUE;
   }
   return FALSE;

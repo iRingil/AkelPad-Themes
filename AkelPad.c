@@ -573,6 +573,7 @@ DWORD dwMdiFrameActivating=0;
 RECT rcMdiListMinMaxDialog={221, 463, 0, 0};
 WNDPROC lpOldMdiClientProc;
 WNDPROC lpOldTabProc;
+WNDPROC lpOldStatusProc;
 
 //GetProcAddress
 HMONITOR (WINAPI *MonitorFromPointPtr)(POINT, DWORD);
@@ -1786,6 +1787,9 @@ LRESULT CALLBACK MainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
                                (HMENU)(UINT_PTR)ID_STATUS,
                                hInstance,
                                NULL);
+
+    lpOldStatusProc=(WNDPROC)GetWindowLongPtrWide(hStatus, GWLP_WNDPROC);
+    SetWindowLongPtrWide(hStatus, GWLP_WNDPROC, (UINT_PTR)NewStatusProc);
 
     SendMessage(hStatus, SB_SIMPLE, FALSE, 0);
     GetWindowRect(hStatus, &rcRect);
@@ -3960,6 +3964,11 @@ LRESULT CALLBACK MainProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
       case AKD_GETUICOLOR:
       {
         return UIThemeGetColor((int)wParam);
+      }
+      case AKDN_UITHEME:
+      {
+        InvalidateRect(hStatus, NULL, TRUE);
+        return 0;
       }
 
       //Frames
@@ -7407,6 +7416,16 @@ LRESULT CALLBACK NewTabProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
   }
 
   return CallWindowProcWide(lpOldTabProc, hWnd, uMsg, wParam, lParam);
+}
+
+LRESULT CALLBACK NewStatusProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+  LRESULT lResult;
+
+  if (UIThemeStatusMessages(hWnd, uMsg, wParam, lParam, &lResult))
+    return lResult;
+
+  return CallWindowProcWide(lpOldStatusProc, hWnd, uMsg, wParam, lParam);
 }
 
 LRESULT CALLBACK DockProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
